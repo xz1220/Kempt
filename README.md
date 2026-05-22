@@ -40,6 +40,6 @@ Agent 管家不是一个单点 Cleaner。Cleaner / 清理加速只是第一项�
 
 ## 状态
 
-2026-05-22 立项，已开始定义 CLI v0 PRD 和扫描项清单。
+2026-05-22 立项，已开始定义桌面端 / 本地 Web 应用 v0 PRD 和扫描项清单。
 
 - [Agent 管家 v0 PRD](docs/prd-v0.md)
