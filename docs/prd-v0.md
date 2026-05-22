@@ -2,7 +2,7 @@
 
 状态：草案
 日期：2026-05-22
-版本：v0.4
+版本：v0.5
 形态：桌面端 / 本地 Web 应用
 
 ## 1. 背景与目标
@@ -112,10 +112,11 @@ v0 不提供删除按钮。未来版本可以增加“归档到本地备份”�
 - 过大的 session / transcript / memory。
 - 插件带来的 skills、MCP、hooks 和 persistent data。
 - 可疑长期运行进程或 stale PID 文件。
+- 用户合法启用但可关闭的常驻运行：daemon、telemetry exporter、auto-updater、HTTP hook 监听器等。
 
 ### 4.4 运行态与报告
 
-运行态页面只观察，不结束进程。展示疑似 Agent 相关进程、Agent 启动的 dev server、运行时间过长的子进程、端口占用和脱敏命令。
+运行态页面只观察，不结束进程。展示疑似 Agent 相关进程、Agent 启动的 dev server、运行时间过长的子进程、端口占用和脱敏命令。除 dev server 外，还要区分展示 Agent 自身的 daemon、telemetry exporter、auto-updater、HTTP hook 监听器等常驻进程，并说明各自来源。
 
 报告导出支持：
 
@@ -234,6 +235,7 @@ v0 的瘦身不等于删除文件，必须把空间、启动成本、上下文�
 - Hook 和插件瘦身：hooks 默认需要确认；插件拆成 skills、MCP、hooks、apps 和 persistent data 展示。
 - 上下文膨胀诊断：识别大型项目说明文件、过多 skills、过多 MCP tools、过长 tool output、过宽自动记忆。
 - 轻量运行建议：对 Claude Code 可提示 `--bare`、`--disable-slash-commands`、显式 tools/MCP/config；对 Codex 可提示 token/context 相关配置影响。
+- 活跃运行瘦身：识别 daemon、telemetry exporter、auto-updater、HTTP hook 监听器等用户合法启用、可关闭的常驻进程；给出关闭方式、关闭影响和重新启用方式。不区分良性与孤儿进程，不主动结束任何进程。
 
 ## 7. 隐私与安全
 
