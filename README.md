@@ -41,7 +41,7 @@ Agent 管家不是一个单点 Cleaner。Cleaner / 清理加速只是第一项�
 
 ## 状态
 
-2026-05-22 立项，已完成 Codex / Claude Code 源码走查，并把 v0 PRD 的扫描项校准到真实本地状态结构。
+2026-05-22 立项，已完成 Codex / Claude Code 源码走查；v0 PRD 已收敛为 8 个主章节，源码细节沉淀到走查笔记。
 
 - [Agent 管家 v0 PRD](docs/prd-v0.md)
 - [Agent 清理能力源码走查笔记](docs/source-notes-agent-cleanup.md)
