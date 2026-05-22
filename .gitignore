@@ -1,0 +1,36 @@
+# Dependencies
+node_modules/
+vendor/
+.venv/
+__pycache__/
+target/
+
+# Build output
+dist/
+build/
+.next/
+out/
+*.pyc
+*.class
+
+# Env & secrets
+.env
+.env.*
+!.env.example
+!.env.sample
+*.pem
+*.key
+credentials.json
+
+# IDE
+.vscode/
+.idea/
+.DS_Store
+*.swp
+
+# Logs & cache
+*.log
+*.tmp
+*.cache
+.pytest_cache/
+.mypy_cache/
