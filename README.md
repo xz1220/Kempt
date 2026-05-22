@@ -29,6 +29,7 @@ Agent 管家不是一个单点 Cleaner。Cleaner / 清理加速只是第一项�
 - `AGENTS.md` / `CLAUDE.md` / settings
 - hooks / skills / MCP 配置
 - memory / cache / 临时文件
+- 插件缓存、auto-memory、prompt history、paste-cache、SQLite 状态
 - 孤儿进程和常见 dev server 残留
 
 安全原则：
@@ -40,6 +41,7 @@ Agent 管家不是一个单点 Cleaner。Cleaner / 清理加速只是第一项�
 
 ## 状态
 
-2026-05-22 立项，已开始定义桌面端 / 本地 Web 应用 v0 PRD 和扫描项清单。
+2026-05-22 立项，已完成 Codex / Claude Code 源码走查，并把 v0 PRD 的扫描项校准到真实本地状态结构。
 
 - [Agent 管家 v0 PRD](docs/prd-v0.md)
+- [Agent 清理能力源码走查笔记](docs/source-notes-agent-cleanup.md)

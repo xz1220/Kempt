@@ -2,7 +2,7 @@
 
 状态：草案
 日期：2026-05-22
-版本：v0.2
+版本：v0.3
 形态：桌面端 / 本地 Web 应用
 
 ## 1. 背景
@@ -348,34 +348,75 @@ JSON 结果用于本地报告、调试和后续自动化。
 - `do_not_touch`：v0 明确不建议处理。
 - `unknown`：无法判断，默认不处理。
 
-## 11. 扫描项清单
+## 11. 源码校准后的扫描项清单
+
+本清单基于 Codex 与 Claude Code 源码校准。扫描器实现时必须保留“路径来源”和“判断依据”，不能只输出泛化的目录大小。
 
 ### 11.1 Codex
 
 候选路径需要实现为可配置规则，不能硬编码到业务逻辑深处。
 
+路径来源：
+
+- Codex home：优先读取 `CODEX_HOME`，否则使用 `~/.codex`。
+- SQLite home：优先读取 `CODEX_SQLITE_HOME`，否则跟随 Codex home。
+- 日志目录：默认 `$CODEX_HOME/log`，但需要识别配置里的 `log_dir` 覆盖。
+
 首批扫描：
 
-- Codex home 目录存在性和大小。
-- session 历史数量、总大小、最近活跃时间。
-- logs 和 traces 目录大小。
-- cache 和临时文件大小。
-- MCP 配置文件是否存在、是否可读、是否引用不存在的命令。
-- skills 目录数量、重复项、异常大文件。
-- hooks 或自动化配置中是否包含高风险命令。
-- 当前活跃进程中是否有 Codex 相关子进程。
+- `sessions/YYYY/MM/DD/rollout-*.jsonl`：活跃 session 与历史 rollout。统计数量、大小、最近修改时间、关联项目、是否仍被运行中进程使用。
+- `archived_sessions/`：已归档 session。只统计占用和可检索性，不建议二次删除。
+- `history.jsonl`：全局 prompt 历史。只统计大小、条数估算和修改时间，默认 `manual_review`，不读取正文。
+- `state_5.sqlite`、`logs_2.sqlite`、`goals_1.sqlite` 及 WAL/SHM：只做大小、完整性和异常膨胀诊断，不直接建议删除。
+- `log/codex-tui.log` 及旧日志：超过阈值且无活跃进程引用时可标为 `safe_to_clean`。
+- `config.toml`：扫描 `projects`、`mcp_servers`、`plugins`、`marketplaces`、skills 配置和 token/context 相关限制。
+- `requirements.toml`、受管配置和项目配置：识别是否限制 hooks、权限和功能开关。
+- MCP：检查 `command`、`args`、`cwd`、`env`、`env_vars`、`bearer_token_env_var`、HTTP URL、allow/deny tools、disabled/required 状态。缺失命令、缺失目录、缺失环境变量、重复 server 签名进入诊所。
+- skills：扫描 `$CODEX_HOME/skills`、`$HOME/.agents/skills`、`$CODEX_HOME/skills/.system`、项目 `.agents/skills`、项目 `.codex/skills`、`/etc/codex/skills` 和插件 skill roots。区分用户安装、系统缓存、项目、受管和插件来源。
+- plugins：扫描 `$CODEX_HOME/plugins/cache/<marketplace>/<plugin>/<version>/...`。识别未启用插件的缓存、重复版本和插件带来的 skills/MCP/hooks。
+- hooks：扫描 `hooks.json`、config inline hooks、受管 hooks 和插件 hooks。高风险命令、缺失命令、未信任 hook 默认 `manual_review`。
+- `auth.json` 与 `secrets/`：只识别存在性和大小，永远 `do_not_touch`，不读取内容。
+- 当前活跃进程中 Codex TUI、app-server、MCP 子进程和 dev server 的运行时间、命令来源和端口。
+
+Codex 的瘦身建议优先级：
+
+1. 旧 rollout 先建议“归档到 `archived_sessions/`”，不直接删除。
+2. 旧日志、trace、临时缓存可以进入 `safe_to_clean`。
+3. skills/MCP/plugins/hooks 默认做“禁用、精简、修复配置”的建议，v0 不建议删除用户内容。
+4. 对 `project_doc_max_bytes`、`tool_output_token_limit`、`model_auto_compact_token_limit`、skills 上下文预算截断、过多 MCP tools 做上下文膨胀诊断。
 
 ### 11.2 Claude Code
 
+路径来源：
+
+- Claude home：优先读取 `CLAUDE_CONFIG_DIR`，否则使用 `~/.claude`。
+- 项目 session：`~/.claude/projects/<sanitized-cwd>/`。
+- 并发 session 注册：`~/.claude/sessions/<pid>.json`。
+
 首批扫描：
 
-- Claude home 目录存在性和大小。
-- projects/session 历史数量、总大小、最近活跃时间。
-- settings 文件是否存在、是否可读。
-- `CLAUDE.md` 搜索结果和体积异常。
-- MCP 配置是否存在无效命令或高风险权限。
-- logs、cache、临时文件大小。
-- Claude 相关长期运行进程。
+- `projects/<sanitized-cwd>/<uuid>.jsonl`：主 transcript。只做 stat、head/tail 元数据和结构检测，避免读取大文件正文。
+- `projects/<sanitized-cwd>/<sessionId>/subagents/**/agent-*.jsonl` 与 `.meta.json`：subagent transcript 和 sidecar 元数据。按父 session 聚合。
+- `projects/<sanitized-cwd>/<sessionId>/remote-agents/remote-agent-*.meta.json`：远端任务恢复元数据。仍在运行的任务不处理。
+- `history.jsonl`：全局 prompt history。默认 `manual_review`，不读取正文。
+- `paste-cache/*.txt`：大段粘贴文本的内容寻址缓存。可能含敏感内容，按年龄和引用关系提示用户确认。
+- settings：`settings.json`、`.claude/settings.json`、`.claude/settings.local.json`、managed settings。检查 `cleanupPeriodDays`、hooks、MCP、auto-memory、权限和模型限制。
+- `cleanupPeriodDays`：默认保留 30 天；设置为 `0` 会禁用 session persistence，并在启动时删除已有 transcript。Agent 管家必须把该建议标为高风险说明项，而不是“一键优化”。
+- `.mcp.json`：从当前目录向父目录合并，离 cwd 更近的配置覆盖父级。还要扫描 user、local、enterprise、plugin 和 claude.ai connector 来源。
+- MCP：检查重复 command/URL 签名、未批准 project server、disabled/enabled server、缺失 env/cwd、企业 allow/deny policy、插件和 connector 去重结果。
+- skills：扫描 `~/.claude/skills`、managed `.claude/skills`、项目 `.claude/skills`、`--add-dir` 目录和 legacy `/commands`。识别重复 realpath、体积异常、条件型 skill 和 legacy command 迁移候选。
+- hooks：扫描 user、project、local、plugin、managed 和 session hooks。检查 `disableAllHooks`、`allowManagedHooksOnly`、HTTP hook URL/env allowlist、危险命令和重复 hook。
+- plugins：扫描 `~/.claude/plugins` 及 `~/.claude/plugins/data/{id}/`。卸载插件时是否保留 persistent data 需要单独展示。
+- auto-memory：扫描默认 memory 目录和 `autoMemoryDirectory` 覆盖。项目 settings 不能覆盖该目录；只把可信来源的 memory 作为扫描目标。
+- `sessions/<pid>.json`：识别仍存活、已崩溃或跨 WSL/平台无法确认的并发 session。只建议清理可确认死亡进程的 PID 文件。
+- `CLAUDE.md`：扫描自动发现路径和体积异常。若用户偏向轻量运行，建议 `--bare` 或显式 `--add-dir`，而不是删除文件。
+
+Claude Code 的瘦身建议优先级：
+
+1. 大 transcript 先建议按项目和 session 归档；v0 不删除。
+2. 对一次性脚本或启动慢场景，建议 `--bare`、`--disable-slash-commands`、显式 `--tools`、显式 `--mcp-config`、关闭自动发现等轻量运行方式。
+3. 对过多 skills/MCP/hooks/plugins，优先建议禁用、限作用域、去重或修复路径。
+4. 对 prompt history、paste-cache、auto-memory 只做隐私与体积提醒，默认 `manual_review`。
 
 ### 11.3 项目目录
 
@@ -390,6 +431,13 @@ JSON 结果用于本地报告、调试和后续自动化。
 
 项目目录扫描必须避免深度遍历 `node_modules`、`.git`、`dist`、`build`、`.next` 等目录。
 
+项目目录扫描还必须识别“上下文膨胀源”：
+
+- 过大的 `AGENTS.md`、`CLAUDE.md`、`MEMORY.md` 或自动记忆文件。
+- 大量 project-local skills、commands、hooks 和 MCP server。
+- 已不存在项目路径仍留在全局 config 的 trust 或 project 记录。
+- 指向不存在目录、旧 worktree 或旧 monorepo checkout 的配置项。
+
 ### 11.4 进程
 
 进程扫描只做观察：
@@ -400,7 +448,50 @@ JSON 结果用于本地报告、调试和后续自动化。
 - 不结束进程。
 - 不向进程发送信号。
 
-## 12. 安全原则
+进程诊断必须和文件建议互相校验：只要某个 session、日志、SQLite/WAL、MCP server 或 PID 文件可能被活跃进程引用，就不能进入 `safe_to_clean`。
+
+## 12. 瘦身能力设计
+
+v0 的“清理加速”不等于删除文件。Agent 管家需要把可节省的空间、可降低的启动成本、可减少的上下文噪声分开呈现。
+
+### 12.1 Session 生命周期管理
+
+- 按 Agent、项目、session、subagent、远端任务聚合历史。
+- 展示最大 session、最久未使用 session、最近仍活跃 session。
+- Codex 优先建议 archive rollout；Claude Code 优先建议按项目归档 transcript。
+- 大文件只读取元数据和头尾结构，不扫描完整正文。
+
+### 12.2 Skills 瘦身
+
+- 区分 user、project、managed/system、plugin、legacy command 来源。
+- 识别重复 skill、失效路径、异常大 `SKILL.md`、被禁用 skill 和长期未被 session 引用的候选项。
+- 当 skills 描述预算被截断或数量异常时，提示“禁用未用 skills 或插件”，不直接删除。
+
+### 12.3 MCP 瘦身
+
+- 识别重复 command/URL 签名、缺失命令、缺失 cwd、缺失 env var、被禁用或未批准 server。
+- 展示 MCP server 来源和覆盖关系：user、project、local、enterprise、plugin、connector。
+- 建议使用 allow/deny tools、禁用无用 server、修复路径和收敛作用域。
+
+### 12.4 Hook 和插件瘦身
+
+- hooks 默认 `manual_review`，因为它们会执行命令或访问网络。
+- 插件要拆成 skills、MCP、hooks、apps 和 persistent data 展示。
+- 卸载插件缓存与保留插件数据要分开解释。
+
+### 12.5 上下文膨胀诊断
+
+- 识别大型项目说明文件、过多 skills、过多 MCP tools、过长 tool output、过宽自动记忆。
+- 对 Codex 提示 `project_doc_max_bytes`、`tool_output_token_limit`、`model_auto_compact_token_limit` 等配置影响。
+- 对 Claude Code 提示 `--bare`、`--disable-slash-commands`、显式 tools/MCP/config、`cleanupPeriodDays` 的影响和风险。
+
+### 12.6 隐私与敏感缓存
+
+- prompt history、paste-cache、auto-memory、session transcript 可能含用户原始意图和代码片段。
+- auth、secrets、token、keychain 相关文件永远不展示内容，默认 `do_not_touch`。
+- 隐私类清理建议只能输出“候选项和后果”，不能伪装成安全清理。
+
+## 13. 安全原则
 
 v0 的所有实现必须遵守：
 
@@ -415,10 +506,12 @@ v0 的所有实现必须遵守：
 - 不建议删除任何 Git 仓库里的未保存内容。
 - 对不可读文件给出状态，不尝试提权。
 - 对高风险项给出解释和路径，但推荐 `manual_review` 或 `do_not_touch`。
+- 对 prompt history、paste-cache、session transcript、auto-memory 默认不读取正文。
+- 对 SQLite、WAL、配置、hooks、skills、MCP、plugin data 默认不直接删除。
 
-## 13. 判断规则
+## 14. 判断规则
 
-### 13.1 可安全清理
+### 14.1 可安全清理
 
 满足全部条件才可标为 `safe_to_clean`：
 
@@ -428,15 +521,17 @@ v0 的所有实现必须遵守：
 - 不在项目源码目录内，或可明确识别为工具缓存。
 - 不匹配密钥、配置、session 正文或用户文档。
 
-### 13.2 建议归档
+### 14.2 建议归档
 
 满足任一条件时标为 `archive_recommended`：
 
 - 历史 session 体积较大，但可能包含上下文。
 - 旧项目 Agent 目录长期未使用。
 - 用户可能需要后续检索或恢复。
+- Codex rollout 可迁移到 `archived_sessions/`。
+- Claude Code transcript 可按项目/session 归档到应用备份目录。
 
-### 13.3 需要确认
+### 14.3 需要确认
 
 满足任一条件时标为 `manual_review`：
 
@@ -445,8 +540,10 @@ v0 的所有实现必须遵守：
 - 最近 30 天内有修改。
 - 涉及配置、hooks、MCP、skills。
 - 可能影响 Agent 行为。
+- prompt history、paste-cache、auto-memory、plugin data。
+- SQLite state/log/goal 数据库及其 WAL/SHM 文件。
 
-### 13.4 不处理
+### 14.4 不处理
 
 满足任一条件时标为 `do_not_touch`：
 
@@ -455,12 +552,13 @@ v0 的所有实现必须遵守：
 - 正在被运行进程使用。
 - Git 未保存内容。
 - 用户源码、文档、图片、数据库或二进制资产。
+- `auth.json`、`secrets/`、keychain/token 相关文件。
 
-## 14. 数据模型
+## 15. 数据模型
 
 核心实体：
 
-### 14.1 ScanTarget
+### 15.1 ScanTarget
 
 - `agent`
 - `name`
@@ -469,8 +567,10 @@ v0 的所有实现必须遵守：
 - `source`
 - `exists`
 - `readable`
+- `origin_rule`
+- `sensitivity`
 
-### 14.2 ScanFinding
+### 15.2 ScanFinding
 
 - `id`
 - `agent`
@@ -485,8 +585,12 @@ v0 的所有实现必须遵守：
 - `reason`
 - `recovery`
 - `evidence`
+- `source_kind`
+- `active_process_refs`
+- `redaction_level`
+- `native_action_hint`
 
-### 14.3 ScanReport
+### 15.3 ScanReport
 
 - `started_at`
 - `finished_at`
@@ -497,7 +601,7 @@ v0 的所有实现必须遵守：
 - `findings`
 - `errors`
 
-### 14.4 UiState
+### 15.4 UiState
 
 - `last_scan_id`
 - `selected_agents`
@@ -506,7 +610,7 @@ v0 的所有实现必须遵守：
 - `privacy_mode`
 - `report_exported_at`
 
-## 15. 隐私与脱敏
+## 16. 隐私与脱敏
 
 应用处理的是用户本地开发环境，隐私默认值必须保守。
 
@@ -520,7 +624,7 @@ v0 的所有实现必须遵守：
 - 用户可以查看“本次扫描访问过哪些路径”。
 - 不记录 session 正文内容，只记录路径、大小、时间和类别。
 
-## 16. 交互文案原则
+## 17. 交互文案原则
 
 文案应该像本地管家，而不是系统清理器。
 
@@ -539,7 +643,7 @@ v0 的所有实现必须遵守：
 这批旧日志可以清理，但删除后不能恢复日志内容。它们不包含项目代码，也不影响 Agent 配置。
 ```
 
-## 17. UI 原则
+## 18. UI 原则
 
 v0 的 UI 应该服务于理解和确认，不做营销型首页。
 
@@ -553,7 +657,7 @@ v0 的 UI 应该服务于理解和确认，不做营销型首页。
 - 对路径、大小、时间、风险等级使用稳定布局，避免扫描结果变化导致界面跳动。
 - 桌面端和 Web 端保持同一信息架构。
 
-## 18. 验收标准
+## 19. 验收标准
 
 v0 完成时必须满足：
 
@@ -573,7 +677,7 @@ v0 完成时必须满足：
 - 有集成测试验证扫描和 dry-run 不产生文件系统变更。
 - 有端到端测试覆盖首次打开、扫描、查看清理计划和导出报告。
 
-## 19. 成功指标
+## 20. 成功指标
 
 首版成功不以“清掉多少空间”为唯一指标，而以信任建立为核心。
 
@@ -586,35 +690,35 @@ v0 完成时必须满足：
 - 扫描过程没有误报密钥内容。
 - 扫描过程没有修改文件。
 
-## 20. 风险
+## 21. 风险
 
-### 20.1 误删风险
+### 21.1 误删风险
 
 v0 不提供真实删除能力，用 dry-run 建立信任。后续实现真实清理时必须引入确认、备份、归档和回滚设计。
 
-### 20.2 路径规则不稳定
+### 21.2 路径规则不稳定
 
 Codex 和 Claude Code 的本地目录结构可能变化。扫描器应把路径规则配置化，并允许用户通过配置覆盖。
 
-### 20.3 密钥误展示
+### 21.3 密钥误展示
 
 扫描器只判断疑似密钥，不展示完整内容。输出中最多展示脱敏片段或文件级风险。
 
-### 20.4 用户不理解建议
+### 21.4 用户不理解建议
 
 每条建议必须包含 `reason` 和 `recovery`。缺少解释的项目不能进入 `safe_to_clean`。
 
-### 20.5 桌面权限复杂
+### 21.5 桌面权限复杂
 
 桌面端可能涉及文件访问授权、签名、公证和更新机制。v0 可以先采用本地 Web UI 降低复杂度，但信息架构必须按桌面应用设计。
 
-## 21. 里程碑
+## 22. 里程碑
 
 ### M1：PRD 和信息架构
 
 - 完成 PRD。
 - 完成首页、清理计划、诊所、运行态、设置的信息架构。
-- 完成 Codex 和 Claude Code 路径规则初稿。
+- 完成源码校准的 Codex 和 Claude Code 路径规则初稿。
 - 完成输出 JSON schema 初稿。
 
 ### M2：应用骨架
@@ -645,7 +749,7 @@ Codex 和 Claude Code 的本地目录结构可能变化。扫描器应把路径�
 - 添加截图和示例报告。
 - 真实机器 dogfood 一轮。
 
-## 22. 开放问题
+## 23. 开放问题
 
 - v0 技术栈选择：Tauri、Electron、纯本地 Web、还是浏览器扩展式入口？
 - 首版是否直接做桌面端安装包，还是先做 localhost Web UI？
