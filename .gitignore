@@ -36,3 +36,4 @@ credentials.json
 .mypy_cache/
 release/
 *.icns
+release/
