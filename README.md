@@ -38,16 +38,28 @@ Kempt 是给 Codex、Claude Code 等 AI coding agent 重度用户的本地桌面
 
 ## 开发与运行
 
-全栈 TypeScript,无登录、本地完成。架构:`src/core` 引擎(扫描器只读 / 分析器五维 / 清理器可逆 / 埋点 MAC 哈希)· `src/server` Express API(只绑 `127.0.0.1`、输入校验)· `src/web` React/Vite 前端 · `electron` 桌面外壳。
+无登录、本地完成。引擎有两套等价实现:**TypeScript**(`src/core` + `src/server` Express,供 `npm run dev` / 测试 / Electron 用)与 **Rust**(`src-tauri/src`,axum 在随机 loopback 端口起服务、把构建好的前端 `include_dir!` 嵌进二进制)。前端 `src/web` 是同一份 React/Vite UI。**Tauri 是分发用的外壳**——`.app` 仅 5.0MB(Electron 约 98MB)。
 
 ```bash
 npm install
 npm run dev          # 开发:Vite UI(:5174)+ Express API(:8787)
 npm test             # 31 个 vitest(引擎 / HTTP / 会话令牌门 / 前端组件)
-npm run electron:dev # 桌面:构建 + 在 Electron 窗口里跑(macOS 红绿灯无边框)
-npm run dist:mac     # 打包成 Kempt.app / .dmg(输出到 release/)
+npm run electron:dev # 桌面(Electron):构建 + 在窗口里跑(约 98MB)
+npx tauri dev        # 桌面(Tauri,推荐):Rust 引擎 + 嵌入式 UI
+npx tauri build      # 打包成 Kempt.app / .dmg(5.0MB / 3.0MB,输出到 src-tauri/target/release/bundle/)
+cd src-tauri && cargo test --lib   # 4 个 Rust 测试(五维扫描 / 回收可逆 / 埋点哈希 / 安全锁定)
 ```
 
-**安全铁律**:默认只读、清理一律进回收站可还原(绝不硬删)、绝不读密钥/不跟符号链接;桌面 API 每次启动用会话令牌鉴权 + 防 DNS rebinding;埋点 opt-in、公开 skill 真名/自定义 hash、绝不上传任何内容。
+**安全铁律**:默认只读、清理一律进回收站可还原(绝不硬删)、绝不读密钥/不跟符号链接(回收用 `real_is_within` 解析真实路径,符号链接父目录无法逃出 agent home);桌面 API 每次启动用会话令牌鉴权 + Host/Origin 精确校验(防 DNS rebinding);埋点 opt-in、公开 skill 真名/自定义 hash、绝不上传任何内容。
 
-**质量门**:代码经 **CodeX(严苛审查)↔ Claude Code(对抗复核 + 修复)** 的 Dynamic Workflow 反复校验——全栈一轮、桌面层一轮,共修复 22 个真实缺陷,tsc / 31 测试 / 桌面构建全绿。
+**分发签名/公证(macOS)**:Tauri 默认产出 ad-hoc 签名包,可本机运行。要正式分发,准备好 Developer ID 证书后设以下环境变量再 `npx tauri build`,即自动签名 + 公证(`src-tauri/entitlements.plist` 已配好 hardened-runtime 所需的 JIT 权限,无需改配置;未设变量时构建照常出 ad-hoc 包):
+
+```bash
+export APPLE_SIGNING_IDENTITY="Developer ID Application: 你的名字 (TEAMID)"
+export APPLE_ID="你的 Apple ID"            # 公证用
+export APPLE_PASSWORD="app 专用密码"        # App-Specific Password
+export APPLE_TEAM_ID="TEAMID"
+npx tauri build
+```
+
+**质量门**:代码经 **CodeX(严苛审查)↔ Claude Code(对抗复核 + 修复)** 的 Dynamic Workflow 反复校验——全栈一轮、Electron 一轮、Tauri/Rust 两轮,共修复 29 个真实缺陷;tsc / 31 vitest / 4 cargo 测试 / Tauri 构建全绿。
