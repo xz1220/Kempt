@@ -213,6 +213,30 @@
   .garnish svg{width:14px;height:14px;color:var(--mint-deep)}
   .garnish b{color:var(--muted);font-weight:500}
 
+  /* report tree (B3) — 长条树状 */
+  .itree{display:flex;flex-direction:column;gap:12px}
+  .irow{display:flex;align-items:center;gap:18px;background:var(--bg);border:1px solid var(--line);border-radius:var(--r-md);padding:20px 24px;box-shadow:var(--sh-soft)}
+  .irow .isev{width:11px;height:11px;border-radius:50%;flex:none}
+  .irow .isev.crit{background:var(--rose);box-shadow:0 0 0 4px var(--rose-bg)}
+  .irow .isev.warn{background:var(--amber);box-shadow:0 0 0 4px var(--amber-bg)}
+  .irow .isev.good{background:var(--mint);box-shadow:0 0 0 4px var(--mint-bg)}
+  .irow .im{flex:1;min-width:0}
+  .irow .it{display:flex;align-items:center;gap:12px;margin-bottom:7px}
+  .irow .it .nm{font-size:1.08rem;font-weight:600;letter-spacing:-.01em}
+  .irow .desc2{font-size:.92rem;color:var(--muted)}
+  .irow .chips{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+  .irow .imetric{flex:none;text-align:right;min-width:78px}
+  .irow .imetric b{font-size:2.2rem;font-weight:300;letter-spacing:-.04em;line-height:1;display:block}
+  .irow .imetric b small{font-size:1rem;color:var(--muted);font-weight:400}
+  .irow .imetric span{font-family:var(--mono);font-size:.66rem;color:var(--faint);text-transform:uppercase;letter-spacing:.06em;margin-top:3px;display:block}
+  .irow .iact{flex:none}
+  .irow .inone{flex:none;font-family:var(--mono);font-size:.74rem;color:var(--faint)}
+
+  /* history rows (C5) — recent undoable + older view-only */
+  .binrow .bn{flex:1;min-width:0}
+  .binrow.recent{border-color:rgba(52,211,153,.45);box-shadow:0 22px 46px -24px rgba(52,211,153,.32)}
+  .binrow .bacts{margin-left:auto;display:flex;align-items:center;gap:10px;flex:none}
+
   /* detail shared */
   .crumb{display:flex;align-items:center;gap:8px;font-family:var(--mono);font-size:.78rem;color:var(--faint);margin-bottom:22px}
   .crumb svg{width:14px;height:14px}.crumb b{color:var(--muted)}
@@ -247,7 +271,7 @@
 
   /* skill list (B4b) */
   .sktable{display:flex;flex-direction:column;gap:9px}
-  .skhead,.skrow{display:grid;grid-template-columns:1.4fr 1fr 0.9fr 1.5fr 92px;align-items:center;gap:14px}
+  .skhead,.skrow{display:grid;grid-template-columns:1.4fr 1fr 0.8fr 1.3fr 156px;align-items:center;gap:14px}
   .skhead{padding:0 20px 4px;font-family:var(--mono);font-size:.68rem;text-transform:uppercase;letter-spacing:.06em;color:var(--faint)}
   .skrow{background:var(--bg);border:1px solid var(--line);border-radius:var(--r-md);padding:16px 20px;box-shadow:var(--sh-soft)}
   .skrow .skn{font-family:var(--mono);font-size:.9rem;font-weight:500}
@@ -260,8 +284,8 @@
   .bar i.lo{background:var(--rose)}.bar i.mid{background:var(--amber)}.bar i.hi{background:var(--mint)}
   .retain .pc{font-family:var(--mono);font-size:.78rem;color:var(--muted);min-width:34px;text-align:right}
   .skact{justify-self:end}
-  .seg{display:inline-flex;background:var(--bg-alt);border:1px solid var(--line);border-radius:var(--pill);padding:3px}
-  .seg b{font-size:.76rem;font-weight:600;padding:5px 11px;border-radius:var(--pill);color:var(--faint);cursor:pointer}
+  .seg{display:inline-flex;gap:3px;background:var(--bg-alt);border:1px solid var(--line);border-radius:var(--pill);padding:3px}
+  .seg b{font-size:.78rem;font-weight:600;line-height:1;white-space:nowrap;padding:7px 16px;border-radius:var(--pill);color:var(--muted);cursor:pointer}
   .seg b.on.clean{background:var(--rose);color:#fff}
   .seg b.on.keep{background:var(--mint);color:#06301F}
   .skmore{text-align:center;font-family:var(--mono);font-size:.78rem;color:var(--faint);padding:14px}

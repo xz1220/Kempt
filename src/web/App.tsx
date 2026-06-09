@@ -7,14 +7,13 @@ import { Home } from "./screens/Home";
 import { Scanning } from "./screens/Scanning";
 import { Report } from "./screens/Report";
 import { Detail } from "./screens/Detail";
-import { CleanReview, DiffModal, CleanSuccess } from "./screens/Clean";
-import { Recycle } from "./screens/Recycle";
+import { CleanConfirm, CleanSuccess } from "./screens/Clean";
+import { History } from "./screens/History";
 import { Settings, Privacy } from "./screens/Settings";
 import type {
   ScanReport,
   ScanProgress,
   CleanPlan,
-  CleanItem,
   CleanResult,
   RecycleEntry,
   RuntimeInfo,
@@ -29,9 +28,8 @@ type View =
   | "scanning"
   | "report"
   | "detail"
-  | "clean"
   | "success"
-  | "recycle"
+  | "history"
   | "settings"
   | "privacy";
 
@@ -48,10 +46,10 @@ export function App() {
   const [plan, setPlan] = useState<CleanPlan | null>(null);
   const [selectedItems, setSelectedItems] = useState<Set<string>>(new Set());
   const [selectedFindings, setSelectedFindings] = useState<Set<string>>(new Set());
-  const [previewItem, setPreviewItem] = useState<CleanItem | null>(null);
+  const [confirming, setConfirming] = useState(false);
   const [cleanResult, setCleanResult] = useState<CleanResult | null>(null);
   const [recycle, setRecycle] = useState<RecycleEntry[]>([]);
-  const [recycleCount, setRecycleCount] = useState(0);
+  const [, setRecycleCount] = useState(0);
   const [busy, setBusy] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
   const pollRef = useRef<number | null>(null);
@@ -83,8 +81,6 @@ export function App() {
     };
   }, [flash]);
 
-  const cleanBadge = report ? report.summary.safeCount + report.summary.manualCount : undefined;
-
   const startScan = useCallback(async () => {
     try {
       setView("scanning");
@@ -113,6 +109,9 @@ export function App() {
     }
   }, [flash]);
 
+  // V2: cleaning launches from the report and is confirmed in a modal over it — no
+  // standalone review page. From the report we offer to clean everything detected
+  // (reversible); from a dimension detail we honor the user's per-finding choices.
   const openClean = useCallback(
     async (fromDetail = false) => {
       if (!report) {
@@ -122,22 +121,18 @@ export function App() {
       try {
         const p = await api.cleanPlan(report.id);
         setPlan(p);
-        // When the user came from the detail view, honor their per-finding keep/clean
-        // choices: a plan item is pre-selected iff it carries a finding the user marked
-        // for cleaning (plus the always-safe defaults). Otherwise fall back to the
-        // plan's own defaultSelected (safe items checked, manual items unchecked).
         setSelectedItems(
           new Set(
             p.items
               .filter((i) =>
                 fromDetail
                   ? i.defaultSelected || i.findingIds.some((id) => selectedFindings.has(id))
-                  : i.defaultSelected,
+                  : true,
               )
               .map((i) => i.id),
           ),
         );
-        setView("clean");
+        setConfirming(true);
       } catch (e) {
         flash("生成清理计划失败:" + (e as Error).message);
       }
@@ -145,64 +140,70 @@ export function App() {
     [report, selectedFindings, flash],
   );
 
-  const applyClean = useCallback(
-    async () => {
-      if (!report || !plan) return;
+  const applyClean = useCallback(async () => {
+    if (!report || !plan) return;
+    setBusy(true);
+    try {
+      const ids = [...selectedItems];
+      const result = await api.applyClean(report.id, ids);
+      setCleanResult(result);
+      // Cleaned-skill telemetry is recorded once, server-side in Engine.applyClean.
+      const rec = await api.recycle().catch(() => [] as RecycleEntry[]);
+      setRecycle(rec);
+      setRecycleCount(rec.length);
+      const latest = await api.latestReport().catch(() => report);
+      if (latest) setReport(latest);
+      setConfirming(false);
+      setView("success");
+    } catch (e) {
+      flash("清理失败:" + (e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }, [report, plan, selectedItems, flash]);
+
+  const restoreIds = useCallback(
+    async (ids: string[], msg: string, goReport: boolean) => {
       setBusy(true);
       try {
-        const ids = [...selectedItems];
-        const result = await api.applyClean(report.id, ids);
-        setCleanResult(result);
-        // Cleaned-skill telemetry is recorded once, server-side in Engine.applyClean.
-        // Do NOT re-send it here or opt-in telemetry double-counts cleaned events.
-        const rec = await api.recycle().catch(() => [] as RecycleEntry[]);
+        await Promise.all(ids.map((id) => api.restore(id).catch(() => null)));
+        flash(msg);
+        const rec = await api.recycle().catch(() => recycle);
         setRecycle(rec);
         setRecycleCount(rec.length);
         const latest = await api.latestReport().catch(() => report);
         if (latest) setReport(latest);
-        setView("success");
-      } catch (e) {
-        flash("清理失败:" + (e as Error).message);
+        if (goReport) setView("report");
       } finally {
         setBusy(false);
       }
     },
-    [report, plan, selectedItems, flash],
+    [recycle, report, flash],
   );
 
-  const undoClean = useCallback(async () => {
+  const undoClean = useCallback(() => {
     if (!cleanResult) return;
-    setBusy(true);
-    try {
-      await Promise.all(cleanResult.recycleEntryIds.map((id) => api.restore(id).catch(() => null)));
-      flash("已撤销本次清理,改动已还原。");
-      const rec = await api.recycle().catch(() => [] as RecycleEntry[]);
-      setRecycle(rec);
-      setRecycleCount(rec.length);
-      setView("report");
-    } finally {
-      setBusy(false);
-    }
-  }, [cleanResult, flash]);
+    return restoreIds(cleanResult.recycleEntryIds, "已撤销本次清理,改动已还原。", true);
+  }, [cleanResult, restoreIds]);
 
-  const openRecycle = useCallback(async () => {
+  const openHistory = useCallback(async () => {
     const rec = await api.recycle().catch((e) => {
-      flash("加载回收站失败:" + (e as Error).message);
+      flash("加载历史失败:" + e.message);
       return [] as RecycleEntry[];
     });
     setRecycle(rec);
     setRecycleCount(rec.length);
-    setView("recycle");
+    setView("history");
   }, [flash]);
 
   const navigate = useCallback(
     (k: NavKey) => {
       if (k === "home") setView("home");
       else if (k === "report") setView(report ? "report" : "home");
-      else if (k === "clean") openClean();
+      else if (k === "history") openHistory();
       else if (k === "settings") setView("settings");
     },
-    [report, openClean],
+    [report, openHistory],
   );
 
   const saveSettings = useCallback((patch: Partial<SettingsT>) => {
@@ -245,8 +246,8 @@ export function App() {
   const activeNav: NavKey =
     view === "settings" || view === "privacy"
       ? "settings"
-      : view === "clean" || view === "success" || view === "recycle"
-        ? "clean"
+      : view === "success" || view === "history"
+        ? "history"
         : view === "report" || view === "detail"
           ? "report"
           : "home";
@@ -255,13 +256,7 @@ export function App() {
     <div className="app-shell">
       <SvgDefs />
       <div className="titlebar-drag" data-tauri-drag-region />
-      <Sidebar
-        active={activeNav}
-        onNavigate={navigate}
-        runtimes={runtimes}
-        cleanBadge={cleanBadge}
-        projectCount={projectCount}
-      />
+      <Sidebar active={activeNav} onNavigate={navigate} runtimes={runtimes} projectCount={projectCount} />
       <main className="main">
         {view === "home" && (
           <Home
@@ -287,7 +282,6 @@ export function App() {
             onClean={() => openClean()}
             onDimension={(d) => {
               setDetailDim(d);
-              // pre-select safe/high-confidence findings for this dimension
               setSelectedFindings((prev) => {
                 const next = new Set(prev);
                 report.findings
@@ -316,43 +310,20 @@ export function App() {
             onApply={() => openClean(true)}
           />
         )}
-        {view === "clean" && plan && (
-          <CleanReview
-            plan={plan}
-            selected={selectedItems}
-            busy={busy}
-            onToggle={(id, next) =>
-              setSelectedItems((prev) => {
-                const s = new Set(prev);
-                if (next) s.add(id);
-                else s.delete(id);
-                return s;
-              })
-            }
-            onApply={applyClean}
-            onPreview={setPreviewItem}
-          />
-        )}
         {view === "success" && cleanResult && (
           <CleanSuccess
             result={cleanResult}
             retentionDays={settings.recycleRetentionDays}
             undoing={busy}
             onViewReport={() => setView("report")}
-            onRecycle={openRecycle}
-            onUndo={undoClean}
+            onHistory={openHistory}
+            onUndo={() => undoClean()}
           />
         )}
-        {view === "recycle" && (
-          <Recycle
+        {view === "history" && (
+          <History
             entries={recycle}
-            onRestore={async (id) => {
-              await api.restore(id).catch((e) => flash("还原失败:" + e.message));
-              const rec = await api.recycle().catch(() => recycle);
-              setRecycle(rec);
-              setRecycleCount(rec.length);
-              flash("已还原。");
-            }}
+            onUndoRecent={(ids) => restoreIds(ids, "已撤回最近一次清理。", false)}
             onEmpty={async () => {
               await api.emptyRecycle().catch((e) => flash("清空失败:" + e.message));
               setRecycle([]);
@@ -369,19 +340,16 @@ export function App() {
         )}
       </main>
 
-      {previewItem && (
-        <DiffModal
-          item={previewItem}
-          onCancel={() => setPreviewItem(null)}
-          onConfirm={() => {
-            setSelectedItems((prev) => new Set(prev).add(previewItem.id));
-            setPreviewItem(null);
-            flash("已加入清理清单(确认时生效)。");
-          }}
+      {confirming && plan && (
+        <CleanConfirm
+          items={plan.items.filter((i) => selectedItems.has(i.id))}
+          retentionDays={settings.recycleRetentionDays}
+          busy={busy}
+          onCancel={() => setConfirming(false)}
+          onConfirm={applyClean}
         />
       )}
 
-      {recycleCount > 0 && view === "clean" && null}
       {toast && (
         <div className="toast">
           <span className="spinner" style={{ display: busy ? "inline-block" : "none" }} />

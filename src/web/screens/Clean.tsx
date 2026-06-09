@@ -1,125 +1,48 @@
-import { Button, Checkbox, fmtBytes } from "../components/ui";
+import { Button, fmtBytes } from "../components/ui";
 import { Icon } from "../components/Icon";
-import type { CleanPlan, CleanItem, CleanResult } from "../../core/types";
+import type { CleanItem, CleanResult } from "../../core/types";
 
-export function CleanReview({
-  plan,
-  selected,
-  onToggle,
-  onApply,
-  onPreview,
+/**
+ * V2 一键清理 · 确认 (C2). The standalone C1 review page is gone — cleaning is launched
+ * from the report and confirmed here in a modal over it. Safe items go straight to the
+ * recycle bin (reversible); memory-merge style changes show their before/after first.
+ */
+export function CleanConfirm({
+  items,
+  retentionDays,
   busy,
-}: {
-  plan: CleanPlan;
-  selected: Set<string>;
-  onToggle: (id: string, next: boolean) => void;
-  onApply: () => void;
-  onPreview: (item: CleanItem) => void;
-  busy?: boolean;
-}) {
-  const safe = plan.items.filter((i) => i.group === "safe");
-  const manual = plan.items.filter((i) => i.group === "manual");
-  const selectedItems = plan.items.filter((i) => selected.has(i.id));
-  const reclaim = selectedItems.reduce((a, i) => a + (i.sizeBytes ?? 0), 0);
-
-  return (
-    <>
-      <div className="chead">
-        <div>
-          <div className="bracket">[ cleaner / reversible ]</div>
-          <h2>一键清理</h2>
-          <div className="note">
-            <Icon name="recycle" size={15} />
-            全部进回收站,随时可还原。不碰密钥与活跃会话。
-          </div>
-        </div>
-        <div className="tot">
-          <b>{fmtBytes(plan.totalReclaimableBytes)}</b>
-          <span>可回收 · {plan.items.length} 项</span>
-        </div>
-      </div>
-
-      <div className="group">
-        <div className="glabel safe">
-          <span className="gt">
-            <Icon name="shield-check" size={16} />
-            可安全清理(高置信)
-          </span>
-          <span className="gc">// 已默认勾选 · 可逆</span>
-        </div>
-        {safe.map((it) => (
-          <div className="grow" key={it.id}>
-            <Checkbox checked={selected.has(it.id)} onChange={(n) => onToggle(it.id, n)} />
-            <div className="what">
-              {it.what}
-              <small>{it.detail}</small>
-            </div>
-            <div className="act">{it.action}</div>
-            <div className="sz">{fmtBytes(it.sizeBytes)}</div>
-          </div>
-        ))}
-        {safe.length === 0 && <div className="dsum">没有可安全清理的项。</div>}
-      </div>
-
-      {manual.length > 0 && (
-        <div className="group">
-          <div className="glabel manual">
-            <span className="gt">
-              <Icon name="conflict" size={16} />
-              建议人工确认
-            </span>
-            <span className="gc">// 改记忆 / 动配置 · 默认不勾</span>
-          </div>
-          {manual.map((it) => (
-            <div className="grow manual" key={it.id}>
-              <Checkbox checked={selected.has(it.id)} onChange={(n) => onToggle(it.id, n)} />
-              <div className="what">
-                {it.what}
-                <small>{it.detail}</small>
-              </div>
-              <span className="prev" onClick={() => onPreview(it)}>
-                <Icon name="eye" size={14} />
-                预览改动
-              </span>
-            </div>
-          ))}
-        </div>
-      )}
-
-      <div className="cbar">
-        <div className="s">
-          已选 <b>{selectedItems.length} 项</b> · 预计回收 <b>{fmtBytes(reclaim)}</b> · 可还原
-        </div>
-        <div className="r">
-          <Button variant="dark" arrow onClick={onApply} disabled={busy || selectedItems.length === 0}>
-            {busy ? "清理中…" : "清理选中项"}
-          </Button>
-        </div>
-      </div>
-    </>
-  );
-}
-
-export function DiffModal({
-  item,
   onCancel,
   onConfirm,
 }: {
-  item: CleanItem;
+  items: CleanItem[];
+  retentionDays: number;
+  busy?: boolean;
   onCancel: () => void;
   onConfirm: () => void;
 }) {
-  const p = item.preview;
+  const safe = items.filter((i) => i.group === "safe");
+  const manual = items.filter((i) => i.group === "manual");
+  const reclaim = items.reduce((a, i) => a + (i.sizeBytes ?? 0), 0);
+  const memMerge = manual.find((i) => i.preview);
+
   return (
     <div className="scrim" onClick={onCancel}>
       <div className="dialog" onClick={(e) => e.stopPropagation()}>
         <div className="dh">
-          <div className="bracket">[ preview_diff / 合并记忆 ]</div>
-          <h3 className="thin">{item.what}</h3>
-          <p>{item.detail} 确认前不会动你的文件。</p>
+          <div className="bracket">[ cleaner / reversible ]</div>
+          <h3 className="thin">确认清理 · {items.length} 项</h3>
+          <p>安全项直接进回收站、可还原;改记忆这类下面给你看清楚再动。不碰密钥与活跃会话。</p>
         </div>
         <div className="db">
-          {p ? (
+          {safe.length > 0 && (
+            <div className="resultblock" style={{ marginBottom: memMerge ? 16 : 0 }}>
+              <div className="dlab">可安全清理 · {safe.length} 项 · 默认进回收站</div>
+              <div className="txt">
+                {safe.map((i) => i.what).join("、")} —— 回收约 {fmtBytes(reclaim)},可还原。
+              </div>
+            </div>
+          )}
+          {memMerge?.preview && (
             <>
               <div className="diffrow">
                 <div className="diffblock keep">
@@ -127,38 +50,33 @@ export function DiffModal({
                     <Icon name="check" size={14} strokeWidth={2.4} />
                     保留
                   </div>
-                  <div className="file">{p.keepFile}</div>
-                  <div className="txt">{p.keepText}</div>
+                  <div className="file">{memMerge.preview.keepFile}</div>
+                  <div className="txt">{memMerge.preview.keepText}</div>
                 </div>
                 <div className="diffblock rm">
                   <div className="dlab">
                     <Icon name="x" size={14} strokeWidth={2.4} />
                     移除
                   </div>
-                  <div className="file">{p.removeFile}</div>
-                  <div className="txt">{p.removeText}</div>
+                  <div className="file">{memMerge.preview.removeFile}</div>
+                  <div className="txt">{memMerge.preview.removeText}</div>
                 </div>
               </div>
               <div className="resultblock">
                 <div className="dlab">合并后 · 单条生效</div>
-                <div className="txt">{p.resultText}</div>
+                <div className="txt">{memMerge.preview.resultText}</div>
               </div>
             </>
-          ) : (
-            <div className="resultblock">
-              <div className="dlab">改动</div>
-              <div className="txt">{item.action}：{item.detail}</div>
-            </div>
           )}
         </div>
         <div className="dfoot">
-          <span className="note">原文件已备份至回收站,可还原</span>
+          <span className="note">全部进回收站,{retentionDays} 天内随时还原</span>
           <div className="r">
             <Button variant="glass" onClick={onCancel}>
               取消
             </Button>
-            <Button variant="dark" arrow onClick={onConfirm}>
-              确认
+            <Button variant="dark" arrow onClick={onConfirm} disabled={busy || items.length === 0}>
+              {busy ? "清理中…" : `确认清理 ${items.length} 项`}
             </Button>
           </div>
         </div>
@@ -171,14 +89,14 @@ export function CleanSuccess({
   result,
   retentionDays,
   onViewReport,
-  onRecycle,
+  onHistory,
   onUndo,
   undoing,
 }: {
   result: CleanResult;
   retentionDays: number;
   onViewReport: () => void;
-  onRecycle: () => void;
+  onHistory: () => void;
   onUndo: () => void;
   undoing?: boolean;
 }) {
@@ -215,15 +133,15 @@ export function CleanSuccess({
         <Button variant="dark" arrow onClick={onViewReport}>
           查看新报告
         </Button>
-        <Button variant="glass" onClick={onRecycle}>
-          打开回收站
+        <Button variant="glass" onClick={onHistory}>
+          打开历史
         </Button>
         <Button variant="glass" onClick={onUndo} disabled={undoing}>
           {undoing ? "撤销中…" : "撤销本次清理"}
         </Button>
       </div>
       <div className="srestore">
-        <Icon name="recycle" size={14} />
+        <Icon name="history" size={14} />
         所有改动已进回收站,{retentionDays} 天内随时还原。
       </div>
     </div>

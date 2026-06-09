@@ -7,70 +7,65 @@ export function iconFor(d: DebtDimension): string {
   return { memory: "memory", tools: "tools", conflict: "conflict", runtime: "runtime", reclaimable: "clean" }[d];
 }
 
-export function DimensionCard({ d, onFix }: { d: DimensionResult; onFix?: () => void }) {
-  return (
-    <div className="bcard">
-      <div className="top">
-        <span className={`cic ${d.severity}`}>
-          <Icon name={iconFor(d.dimension)} size={19} />
-        </span>
-        <span className="cname">{d.name}</span>
-        {d.severity === "good" && (
-          <span className="st good" style={{ marginLeft: "auto" }}>
-            良好
-          </span>
-        )}
-      </div>
-      <div className="metric">
-        {d.metricValue}
-        {d.metricUnit && <small>{d.metricUnit}</small>}
-      </div>
-      <div className="desc">{d.summary}</div>
-      {d.severity === "good" ? (
-        <span className="none">无需操作</span>
-      ) : (
-        <span className="fix" onClick={onFix}>
-          {d.dimension === "reclaimable" ? "清理 →" : d.dimension === "conflict" ? "查看 →" : "收拾 →"}
-        </span>
-      )}
-    </div>
-  );
-}
+const METRIC_LABEL: Record<DebtDimension, string> = {
+  memory: "问题",
+  tools: "闲置",
+  conflict: "冲突",
+  runtime: "异常",
+  reclaimable: "可回收",
+};
 
-export function FeatureCard({
+/** A single long-strip row in the report tree (V2). One issue, one line, click for detail. */
+export function IssueRow({
   d,
   evidence,
   onFix,
 }: {
   d: DimensionResult;
-  evidence: string[];
+  evidence?: string[];
   onFix?: () => void;
 }) {
+  const sev = d.severity;
+  const sevLabel = sev === "crit" ? "严重" : sev === "warn" ? "注意" : "良好";
+  const tag =
+    sev === "good"
+      ? "良好"
+      : d.dimension !== "reclaimable" && d.findingCount > 0
+        ? `${sevLabel} · ${d.findingCount} 项`
+        : sevLabel;
   return (
-    <div className="bcard feat">
-      <div className="top">
-        <span className="cic crit">
-          <Icon name="memory" size={19} />
-        </span>
-        <span className="cname">{d.name}</span>
-        <span className="st crit" style={{ marginLeft: "auto" }}>
-          严重
-        </span>
-      </div>
-      <div className="lead">{d.summary}</div>
-      <div className="evid">
-        <div className="micro">证据 · evidence</div>
-        <div className="chips">
-          {evidence.slice(0, 4).map((e, i) => (
-            <span className="chip" key={i}>
-              {e}
-            </span>
-          ))}
+    <div className="irow">
+      <span className={`isev ${sev}`} />
+      <div className="im">
+        <div className="it">
+          <span className="nm">{d.name}</span>
+          <span className={`st ${sev}`}>{tag}</span>
         </div>
+        <div className="desc2">{d.summary}</div>
+        {evidence && evidence.length > 0 && (
+          <div className="chips">
+            {evidence.map((e, i) => (
+              <span className="chip" key={i}>
+                {e}
+              </span>
+            ))}
+          </div>
+        )}
       </div>
-      <span className="fix" onClick={onFix}>
-        看证据并收拾({d.findingCount} 项) →
-      </span>
+      <div className="imetric">
+        <b>
+          {d.metricValue}
+          {d.metricUnit && <small>{d.metricUnit}</small>}
+        </b>
+        <span>{METRIC_LABEL[d.dimension] ?? "项"}</span>
+      </div>
+      {sev === "good" ? (
+        <span className="inone">无需操作</span>
+      ) : (
+        <Button variant={sev === "crit" ? "dark" : "glass"} size="sm" arrow onClick={onFix}>
+          看详情
+        </Button>
+      )}
     </div>
   );
 }
@@ -160,22 +155,44 @@ export function SkillRow({ s, onAction }: { s: SkillRowData; onAction: (a: "clea
   );
 }
 
-export function BinRow({ e, onRestore }: { e: RecycleEntry; onRestore: () => void }) {
+/**
+ * History rows (V2 C5). The most-recent clean batch is undoable (`recent`);
+ * older records are view-only — no "还原 / 不可撤回" affordance, just source + expiry.
+ */
+export function HistoryRow({
+  e,
+  recent,
+  onUndo,
+}: {
+  e: RecycleEntry;
+  recent?: boolean;
+  onUndo?: () => void;
+}) {
   const days = Math.max(0, Math.ceil((new Date(e.expiresAt).getTime() - Date.now()) / 86400000));
   return (
-    <div className="binrow">
+    <div className={`binrow${recent ? " recent" : ""}`}>
       <span className="bic">
-        <Icon name="report" size={17} />
+        <Icon name={recent ? "history" : "report"} size={17} />
       </span>
       <div className="bn">
         {e.name}
-        <small>来自:{e.source}</small>
+        <small>
+          来自:{e.source}
+          {e.sizeBytes ? ` · ${fmtBytes(e.sizeBytes)}` : ""}
+        </small>
       </div>
-      <span className="bsz">{fmtBytes(e.sizeBytes)}</span>
-      <span className="bexp">{days} 天后永久删除</span>
-      <Button variant="glass" size="sm" onClick={onRestore}>
-        还原
-      </Button>
+      <div className="bacts">
+        {recent ? (
+          <>
+            <span className="st good">最近一次 · 可撤回</span>
+            <Button variant="dark" size="sm" arrow onClick={onUndo}>
+              撤回最近一次
+            </Button>
+          </>
+        ) : (
+          <span className="bexp">{days} 天后自动清空</span>
+        )}
+      </div>
     </div>
   );
 }

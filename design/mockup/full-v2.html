@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Kempt · 完整设计 + 交互流程</title>
+<title>Kempt · 全流程设计 · 调整版 v2</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
@@ -224,6 +224,25 @@
   .garnish svg{width:14px;height:14px;color:var(--mint-deep)}
   .garnish b{color:var(--muted);font-weight:500}
 
+  /* report tree (B3) — 长条树状 */
+  .itree{display:flex;flex-direction:column;gap:12px}
+  .irow{display:flex;align-items:center;gap:18px;background:var(--bg);border:1px solid var(--line);border-radius:var(--r-md);padding:20px 24px;box-shadow:var(--sh-soft)}
+  .irow .isev{width:11px;height:11px;border-radius:50%;flex:none}
+  .irow .isev.crit{background:var(--rose);box-shadow:0 0 0 4px var(--rose-bg)}
+  .irow .isev.warn{background:var(--amber);box-shadow:0 0 0 4px var(--amber-bg)}
+  .irow .isev.good{background:var(--mint);box-shadow:0 0 0 4px var(--mint-bg)}
+  .irow .im{flex:1;min-width:0}
+  .irow .it{display:flex;align-items:center;gap:12px;margin-bottom:7px}
+  .irow .it .nm{font-size:1.08rem;font-weight:600;letter-spacing:-.01em}
+  .irow .desc2{font-size:.92rem;color:var(--muted)}
+  .irow .chips{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+  .irow .imetric{flex:none;text-align:right;min-width:78px}
+  .irow .imetric b{font-size:2.2rem;font-weight:300;letter-spacing:-.04em;line-height:1;display:block}
+  .irow .imetric b small{font-size:1rem;color:var(--muted);font-weight:400}
+  .irow .imetric span{font-family:var(--mono);font-size:.66rem;color:var(--faint);text-transform:uppercase;letter-spacing:.06em;margin-top:3px;display:block}
+  .irow .iact{flex:none}
+  .irow .inone{flex:none;font-family:var(--mono);font-size:.74rem;color:var(--faint)}
+
   /* detail shared */
   .crumb{display:flex;align-items:center;gap:8px;font-family:var(--mono);font-size:.78rem;color:var(--faint);margin-bottom:22px}
   .crumb svg{width:14px;height:14px}.crumb b{color:var(--muted)}
@@ -258,7 +277,7 @@
 
   /* skill list (B4b) */
   .sktable{display:flex;flex-direction:column;gap:9px}
-  .skhead,.skrow{display:grid;grid-template-columns:1.4fr 1fr 0.9fr 1.5fr 92px;align-items:center;gap:14px}
+  .skhead,.skrow{display:grid;grid-template-columns:1.4fr 1fr 0.8fr 1.3fr 156px;align-items:center;gap:14px}
   .skhead{padding:0 20px 4px;font-family:var(--mono);font-size:.68rem;text-transform:uppercase;letter-spacing:.06em;color:var(--faint)}
   .skrow{background:var(--bg);border:1px solid var(--line);border-radius:var(--r-md);padding:16px 20px;box-shadow:var(--sh-soft)}
   .skrow .skn{font-family:var(--mono);font-size:.9rem;font-weight:500}
@@ -271,8 +290,8 @@
   .bar i.lo{background:var(--rose)}.bar i.mid{background:var(--amber)}.bar i.hi{background:var(--mint)}
   .retain .pc{font-family:var(--mono);font-size:.78rem;color:var(--muted);min-width:34px;text-align:right}
   .skact{justify-self:end}
-  .seg{display:inline-flex;background:var(--bg-alt);border:1px solid var(--line);border-radius:var(--pill);padding:3px}
-  .seg b{font-size:.76rem;font-weight:600;padding:5px 11px;border-radius:var(--pill);color:var(--faint);cursor:pointer}
+  .seg{display:inline-flex;gap:3px;background:var(--bg-alt);border:1px solid var(--line);border-radius:var(--pill);padding:3px}
+  .seg b{font-size:.78rem;font-weight:600;line-height:1;white-space:nowrap;padding:7px 16px;border-radius:var(--pill);color:var(--muted);cursor:pointer}
   .seg b.on.clean{background:var(--rose);color:#fff}
   .seg b.on.keep{background:var(--mint);color:#06301F}
   .skmore{text-align:center;font-family:var(--mono);font-size:.78rem;color:var(--faint);padding:14px}
@@ -407,8 +426,8 @@
 
 <div class="board">
   <div class="board-head">
-    <div class="bracket">[ kempt / 完整设计 + 交互流程 ]</div>
-    <h1>桌面客户端 · 全流程设计</h1>
+    <div class="bracket">[ kempt / 全流程设计 · 调整版 v2 ]</div>
+    <h1>桌面客户端 · 全流程设计 v2</h1>
     <p>浅色定版后的完整产品:<b>分析器</b>(看)+ <b>清理器</b>(收拾),配首次启动与设置。下面先是一张交互流程图,再按 4 个阶段铺开每一屏。安全铁律(只读 / 本地 / 可还原 / 默认不删)贯穿始终。</p>
   </div>
 
@@ -433,11 +452,10 @@
       <div class="lane">
         <div class="lane-tag clean">03 · 清理器</div>
         <div class="track">
-          <span class="fchip"><span class="id">C1</span>清理评审</span><span class="fa">→</span>
-          <span class="fchip"><span class="id">C2</span>预览 diff</span><span class="fa">→</span>
-          <span class="fchip"><span class="id">C3</span>执行</span><span class="fa">→</span>
+          <span class="fchip" style="background:var(--mint-bg);border-color:rgba(52,211,153,.3);color:var(--mint-deep)">报告 · 一键清理</span><span class="fa">→</span>
+          <span class="fchip"><span class="id">C2</span>确认改动</span><span class="fa">→</span>
           <span class="fchip"><span class="id">C4</span>完成</span><span class="fa">→</span>
-          <span class="fchip"><span class="id">C5</span>回收站</span>
+          <span class="fchip"><span class="id">C5</span>历史</span>
         </div>
       </div>
       <div class="lane">
@@ -445,7 +463,7 @@
         <div class="track"><span class="fchip"><span class="id">D1</span>设置</span><span class="fa">→</span><span class="fchip"><span class="id">D2</span>隐私与埋点</span></div>
       </div>
     </div>
-    <div class="loopnote"><span class="ico">↺</span> <b>主回路:</b> A1 →〔扫描〕B2 → B3 报告 →〔点卡〕B4 →〔一键清理〕C1 → C2 → C3 → C4 完成 →↺ 回到 B1′ 体检入口,健康度逐圈上升。设置 D1/D2 随时可达。</div>
+    <div class="loopnote"><span class="ico">↺</span> <b>主回路:</b> A1 →〔扫描〕B2 → B3 报告 →〔报告上直接一键清理〕→ C2 确认改动 → C4 完成 →↺ 回到 B1′ 体检入口,健康度逐圈上升。设置 D1/D2 随时可达。</div>
   </section>
 
   <div class="grid">
@@ -509,7 +527,7 @@
           <nav>
             <a class="nav active"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M9 22V12h6v10"/></svg>体检</a>
             <a class="nav"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M8 13h8M8 17h5"/></svg>报告</a>
-            <a class="nav"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2m2 0v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/></svg>清理</a>
+            <a class="nav"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3v5h5"/><path d="M3.05 13A9 9 0 1 0 6 5.3L3 8"/><path d="M12 7v5l4 2"/></svg>历史</a>
             <a class="nav"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6"/></svg>设置</a>
           </nav>
           <div class="sp"></div>
@@ -551,7 +569,7 @@
           <nav>
             <a class="nav active"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M9 22V12h6v10"/></svg>体检</a>
             <a class="nav"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M8 13h8M8 17h5"/></svg>报告</a>
-            <a class="nav"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2m2 0v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/></svg>清理<span class="bdg">3</span></a>
+            <a class="nav"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3v5h5"/><path d="M3.05 13A9 9 0 1 0 6 5.3L3 8"/><path d="M12 7v5l4 2"/></svg>历史</a>
             <a class="nav"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6"/></svg>设置</a>
           </nav>
           <div class="sp"></div>
@@ -593,7 +611,7 @@
           <nav>
             <a class="nav active"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M9 22V12h6v10"/></svg>体检</a>
             <a class="nav"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M8 13h8M8 17h5"/></svg>报告</a>
-            <a class="nav"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2m2 0v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/></svg>清理</a>
+            <a class="nav"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3v5h5"/><path d="M3.05 13A9 9 0 1 0 6 5.3L3 8"/><path d="M12 7v5l4 2"/></svg>历史</a>
             <a class="nav"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6"/></svg>设置</a>
           </nav>
           <div class="sp"></div>
@@ -629,7 +647,7 @@
           <nav>
             <a class="nav"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M9 22V12h6v10"/></svg>体检</a>
             <a class="nav active"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M8 13h8M8 17h5"/></svg>报告</a>
-            <a class="nav"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2m2 0v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/></svg>清理<span class="bdg">5</span></a>
+            <a class="nav"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3v5h5"/><path d="M3.05 13A9 9 0 1 0 6 5.3L3 8"/><path d="M12 7v5l4 2"/></svg>历史</a>
             <a class="nav"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6"/></svg>设置</a>
           </nav>
           <div class="sp"></div>
@@ -654,28 +672,55 @@
               <p>最严重是 <b>记忆污染</b>——3 条记忆自相矛盾、1 条指向已删文件,每次会话都会被读到、悄悄带偏。先收拾记忆,再清 <span class="am">31 个</span>三个月没用过的技能。</p>
             </div>
           </div>
-          <div class="bento">
-            <div class="bcard feat">
-              <div class="top"><span class="cic crit"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg></span><span class="cname">记忆污染</span><span class="st crit" style="margin-left:auto">严重</span></div>
-              <div class="lead"><b>3 条记忆自相矛盾,1 条指向已删除的文件。</b>这些便利贴 Agent 每次会话都读,正被悄悄带偏——一会儿自动提交、一会儿又不提交。</div>
-              <div class="evid"><div class="micro">证据 · evidence</div><div class="chips"><span class="chip">feedback/auto-commit.md</span><span class="chip">project/commit-style.md</span><span class="chip del">docs/prd-v0.md</span></div></div>
-              <span class="fix">看证据并收拾(4 项)→</span>
+          <div class="itree">
+            <div class="irow">
+              <span class="isev crit"></span>
+              <div class="im">
+                <div class="it"><span class="nm">记忆污染</span><span class="st crit">严重 · 4 项</span></div>
+                <div class="desc2">3 条记忆自相矛盾、1 条指向已删文件。Agent 每次会话都会读到,行为正被悄悄带偏。</div>
+                <div class="chips"><span class="chip">feedback/auto-commit.md</span><span class="chip">project/commit-style.md</span><span class="chip del">docs/prd-v0.md</span></div>
+              </div>
+              <div class="imetric"><b>4</b><span>问题</span></div>
+              <button class="pill-btn dark sm">看详情 ↗</button>
             </div>
-            <div class="bcard">
-              <div class="top"><span class="cic warn"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2 2 7l10 5 10-5z"/><path d="M2 17l10 5 10-5M2 12l10 5 10-5"/></svg></span><span class="cname">工具重叠</span></div>
-              <div class="metric">31</div><div class="desc">个技能三个月零调用,白占 12% 上下文预算。</div><span class="fix">收拾 →</span>
+            <div class="irow">
+              <span class="isev warn"></span>
+              <div class="im">
+                <div class="it"><span class="nm">工具重叠</span><span class="st warn">注意 · 31 项</span></div>
+                <div class="desc2">31 个技能三个月零调用,白占 12% 上下文预算;按全网保留率与本机使用排序。</div>
+                <div class="chips"><span class="chip">11% 上下文</span><span class="chip">默认可还原</span></div>
+              </div>
+              <div class="imetric"><b>31</b><span>闲置</span></div>
+              <button class="pill-btn glass sm">看详情 ↗</button>
             </div>
-            <div class="bcard">
-              <div class="top"><span class="cic warn"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><path d="M12 9v4M12 17h.01"/></svg></span><span class="cname">指令冲突</span></div>
-              <div class="metric">2</div><div class="desc">处规则打架,Agent 听谁全看运气。</div><span class="fix">查看 →</span>
+            <div class="irow">
+              <span class="isev warn"></span>
+              <div class="im">
+                <div class="it"><span class="nm">指令冲突</span><span class="st warn">注意 · 2 处</span></div>
+                <div class="desc2">两套规则在打架:一条要自动提交,一条要提交前确认,需要你选边。</div>
+                <div class="chips"><span class="chip">CLAUDE.md</span><span class="chip">skill: office-hours</span></div>
+              </div>
+              <div class="imetric"><b>2</b><span>冲突</span></div>
+              <button class="pill-btn glass sm">看详情 ↗</button>
             </div>
-            <div class="bcard">
-              <div class="top"><span class="cic good"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 12h-4l-3 9L9 3l-3 9H2"/></svg></span><span class="cname">常驻运行态</span><span class="st good" style="margin-left:auto">良好</span></div>
-              <div class="metric">0</div><div class="desc">僵尸进程,daemon 与内存都正常。</div><span class="none">无需操作</span>
+            <div class="irow">
+              <span class="isev good"></span>
+              <div class="im">
+                <div class="it"><span class="nm">常驻运行态</span><span class="st good">良好</span></div>
+                <div class="desc2">daemon 与内存状态正常,没有发现孤儿进程或重复监听端口。</div>
+              </div>
+              <div class="imetric"><b>0</b><span>异常</span></div>
+              <span class="inone">无需操作</span>
             </div>
-            <div class="bcard">
-              <div class="top"><span class="cic warn"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2m2 0v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/></svg></span><span class="cname">可回收残留</span></div>
-              <div class="metric">1.4<small>GB</small></div><div class="desc">218 个旧 session + 缓存,旧日记可回收。</div><span class="fix">清理 →</span>
+            <div class="irow">
+              <span class="isev warn"></span>
+              <div class="im">
+                <div class="it"><span class="nm">可回收残留</span><span class="st warn">注意</span></div>
+                <div class="desc2">218 个旧 session + 孤儿缓存 + 旧日志合计 1.4 GB,清理后进历史页、可撤回。</div>
+                <div class="chips"><span class="chip">218 个旧 session</span><span class="chip">1.4 GB</span></div>
+              </div>
+              <div class="imetric"><b>1.4<small>GB</small></b><span>可回收</span></div>
+              <button class="pill-btn glass sm">查看历史 ↗</button>
             </div>
           </div>
           <div class="garnish"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 12h-4l-3 9L9 3l-3 9H2"/></svg>本月你已收拾 <b>12 条记忆</b>、回收 <b>1.2 GB</b>,健康度从 51 → 68。</div>
@@ -694,7 +739,7 @@
           <nav>
             <a class="nav"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M9 22V12h6v10"/></svg>体检</a>
             <a class="nav active"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M8 13h8M8 17h5"/></svg>报告</a>
-            <a class="nav"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2m2 0v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/></svg>清理<span class="bdg">5</span></a>
+            <a class="nav"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3v5h5"/><path d="M3.05 13A9 9 0 1 0 6 5.3L3 8"/><path d="M12 7v5l4 2"/></svg>历史</a>
             <a class="nav"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6"/></svg>设置</a>
           </nav>
           <div class="sp"></div>
@@ -749,7 +794,7 @@
           <nav>
             <a class="nav"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M9 22V12h6v10"/></svg>体检</a>
             <a class="nav active"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M8 13h8M8 17h5"/></svg>报告</a>
-            <a class="nav"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2m2 0v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/></svg>清理<span class="bdg">5</span></a>
+            <a class="nav"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3v5h5"/><path d="M3.05 13A9 9 0 1 0 6 5.3L3 8"/><path d="M12 7v5l4 2"/></svg>历史</a>
             <a class="nav"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6"/></svg>设置</a>
           </nav>
           <div class="sp"></div>
@@ -783,7 +828,7 @@
           <nav>
             <a class="nav"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M9 22V12h6v10"/></svg>体检</a>
             <a class="nav active"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M8 13h8M8 17h5"/></svg>报告</a>
-            <a class="nav"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2m2 0v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/></svg>清理<span class="bdg">5</span></a>
+            <a class="nav"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3v5h5"/><path d="M3.05 13A9 9 0 1 0 6 5.3L3 8"/><path d="M12 7v5l4 2"/></svg>历史</a>
             <a class="nav"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6"/></svg>设置</a>
           </nav>
           <div class="sp"></div>
@@ -818,48 +863,10 @@
     <!-- ============ 阶段 03 ============ -->
     <div class="ldiv"><span class="n">03</span><span class="t"><b>清理器</b> · 收拾</span><span class="tag">cleaner</span><span class="ln"></span></div>
 
-    <!-- C1 清理评审 -->
-    <figure>
-      <figcaption><span class="num">C1</span><span class="t">清理评审</span><span class="d">按置信度分组,全部可还原</span></figcaption>
-      <div class="win" style="min-height:840px">
-        <div class="traffic"><span class="r"></span><span class="y"></span><span class="g"></span></div>
-        <aside class="sidebar">
-          <div class="brand"><span class="bmark"></span><span class="bn">Kempt<span>.</span></span></div>
-          <div class="navlabel">Workspace</div>
-          <nav>
-            <a class="nav"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M9 22V12h6v10"/></svg>体检</a>
-            <a class="nav"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M8 13h8M8 17h5"/></svg>报告</a>
-            <a class="nav active"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2m2 0v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/></svg>清理<span class="bdg">5</span></a>
-            <a class="nav"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6"/></svg>设置</a>
-          </nav>
-          <div class="sp"></div>
-          <div class="rt"><div class="micro">已接入 Runtime</div><div class="rtrow"><span class="d"></span>Claude Code</div><div class="rtrow"><span class="d"></span>Codex</div><div class="rtfoot">14 个项目 · 全机</div></div>
-        </aside>
-        <main class="main">
-          <div class="chead">
-            <div><div class="bracket">[ cleaner / reversible ]</div><h2>一键清理</h2><div class="note"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7v6h6"/><path d="M3 13a9 9 0 1 0 3-7.7L3 8"/></svg>全部进回收站,随时可还原。不碰密钥与活跃会话。</div></div>
-            <div class="tot"><b>1.6 GB</b><span>可回收 · 36 项</span></div>
-          </div>
-          <div class="group">
-            <div class="glabel safe"><span class="gt"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="M9 12l2 2 4-4"/></svg>可安全清理(高置信)</span><span class="gc">// 已默认勾选 · 可逆</span></div>
-            <div class="grow"><div class="cb on"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg></div><div class="what">218 个旧 session<small>超 30 天未打开 · Claude Code + Codex</small></div><div class="act">移到回收站</div><div class="sz">1.3 GB</div></div>
-            <div class="grow"><div class="cb on"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg></div><div class="what">31 个未使用技能<small>三个月零调用 · 释放约 12% 上下文预算</small></div><div class="act">归档目录项</div><div class="sz">—</div></div>
-            <div class="grow"><div class="cb on"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg></div><div class="what">失效记忆引用 ×1、陈旧记忆 ×6<small>指向已删文件 / 90 天未更新</small></div><div class="act">删除 / 归档</div><div class="sz">—</div></div>
-            <div class="grow"><div class="cb on"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg></div><div class="what">孤儿缓存与日志<small>无进程引用 · app-server 残留</small></div><div class="act">删除</div><div class="sz">240 MB</div></div>
-          </div>
-          <div class="group">
-            <div class="glabel manual"><span class="gt"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><path d="M12 9v4M12 17h.01"/></svg>建议人工确认</span><span class="gc">// 改记忆 / 动配置 · 默认不勾</span></div>
-            <div class="grow manual"><div class="cb"></div><div class="what">合并 2 条矛盾记忆<small>是否自动提交 —— 需要你决定保留哪条</small></div><span class="prev"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7z"/><circle cx="12" cy="12" r="3"/></svg>预览改动</span></div>
-            <div class="grow manual"><div class="cb"></div><div class="what">指令冲突 ×2<small>CLAUDE.md ↔ skill 的提交规范打架</small></div><span class="prev"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7z"/><circle cx="12" cy="12" r="3"/></svg>查看对比</span></div>
-          </div>
-          <div class="cbar" style="margin-top:auto;display:flex;align-items:center;gap:16px;padding-top:22px;border-top:1px solid var(--line)"><div class="s" style="font-size:.94rem;color:var(--muted)">已选 <b style="color:var(--text)">4 组</b> · 预计回收 <b style="color:var(--text)">1.6 GB</b> · 可还原</div><div class="r" style="margin-left:auto;display:flex;gap:12px"><button class="pill-btn glass">仅归档</button><button class="pill-btn dark">清理选中项 <span class="ar">↗</span></button></div></div>
-        </main>
-      </div>
-    </figure>
 
     <!-- C2 预览 diff 弹窗 -->
     <figure>
-      <figcaption><span class="num">C2</span><span class="t">预览改动 · diff 弹窗</span><span class="d">改记忆前必须看前后对比,确认才生效</span></figcaption>
+      <figcaption><span class="num">C2</span><span class="t">一键清理 · 确认改动</span><span class="d">在报告上点「一键清理」,改记忆前弹 diff,确认才生效</span></figcaption>
       <div class="win" style="min-height:840px">
         <div class="traffic"><span class="r"></span><span class="y"></span><span class="g"></span></div>
         <aside class="sidebar">
@@ -868,15 +875,60 @@
           <nav>
             <a class="nav"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M9 22V12h6v10"/></svg>体检</a>
             <a class="nav"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M8 13h8M8 17h5"/></svg>报告</a>
-            <a class="nav active"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2m2 0v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/></svg>清理<span class="bdg">5</span></a>
+            <a class="nav active"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3v5h5"/><path d="M3.05 13A9 9 0 1 0 6 5.3L3 8"/><path d="M12 7v5l4 2"/></svg>历史</a>
             <a class="nav"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6"/></svg>设置</a>
           </nav>
           <div class="sp"></div>
           <div class="rt"><div class="micro">已接入 Runtime</div><div class="rtrow"><span class="d"></span>Claude Code</div><div class="rtrow"><span class="d"></span>Codex</div><div class="rtfoot">14 个项目 · 全机</div></div>
         </aside>
         <main class="main">
-          <div class="chead"><div><div class="bracket">[ cleaner / reversible ]</div><h2>一键清理</h2></div><div class="tot"><b>1.6 GB</b><span>可回收 · 36 项</span></div></div>
-          <div class="group"><div class="glabel safe"><span class="gt"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="M9 12l2 2 4-4"/></svg>可安全清理(高置信)</span></div><div class="grow"><div class="cb on"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg></div><div class="what">218 个旧 session</div><div class="act">移到回收站</div><div class="sz">1.3 GB</div></div></div>
+          <div class="rhead">
+            <div>
+              <div class="bracket">[ agent_debt_report ]</div>
+              <h2>Agent 债报告</h2>
+              <div class="meta">刚刚 · 全机扫描 · CLAUDE CODE + CODEX</div>
+            </div>
+            <div class="ractions">
+              <button class="pill-btn glass">重新扫描</button>
+              <button class="pill-btn dark">一键清理 5 项 <span class="ar">↗</span></button>
+            </div>
+          </div>
+          <div class="verdict">
+            <div class="vscore"><svg viewBox="0 0 120 120"><circle class="t" cx="60" cy="60" r="52"/><circle class="p" cx="60" cy="60" r="52" stroke-dasharray="327" stroke-dashoffset="105"/></svg><div class="c"><b>68</b><span>健康度</span></div></div>
+            <div class="vbody"><h3>你的 Agent 有 3 处明显的债,正在变笨。</h3><p>点右上「一键清理」即可——安全项直接进回收站、可还原;<b>改记忆这类才弹窗让你确认</b>。</p></div>
+          </div>
+          <div class="itree">
+            <div class="irow">
+              <span class="isev crit"></span>
+              <div class="im">
+                <div class="it"><span class="nm">记忆污染</span><span class="st crit">严重 · 4 项</span></div>
+                <div class="desc2">3 条记忆自相矛盾、1 条指向已删文件。Agent 每次会话都会读到,行为正被悄悄带偏。</div>
+                <div class="chips"><span class="chip">feedback/auto-commit.md</span><span class="chip">project/commit-style.md</span><span class="chip del">docs/prd-v0.md</span></div>
+              </div>
+              <div class="imetric"><b>4</b><span>问题</span></div>
+              <button class="pill-btn dark sm">看详情 ↗</button>
+            </div>
+            <div class="irow">
+              <span class="isev warn"></span>
+              <div class="im">
+                <div class="it"><span class="nm">工具重叠</span><span class="st warn">注意 · 31 项</span></div>
+                <div class="desc2">31 个技能三个月零调用,白占 12% 上下文预算;按全网保留率与本机使用排序。</div>
+                <div class="chips"><span class="chip">11% 上下文</span><span class="chip">默认可还原</span></div>
+              </div>
+              <div class="imetric"><b>31</b><span>闲置</span></div>
+              <button class="pill-btn glass sm">看详情 ↗</button>
+            </div>
+            <div class="irow">
+              <span class="isev warn"></span>
+              <div class="im">
+                <div class="it"><span class="nm">可回收残留</span><span class="st warn">注意</span></div>
+                <div class="desc2">218 个旧 session + 孤儿缓存 + 旧日志合计 1.4 GB,清理后进历史页、可撤回。</div>
+                <div class="chips"><span class="chip">218 个旧 session</span><span class="chip">1.4 GB</span></div>
+              </div>
+              <div class="imetric"><b>1.4<small>GB</small></b><span>可回收</span></div>
+              <button class="pill-btn glass sm">查看历史 ↗</button>
+            </div>
+          </div>
         </main>
         <!-- modal -->
         <div class="scrim">
@@ -906,7 +958,7 @@
           <nav>
             <a class="nav"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M9 22V12h6v10"/></svg>体检</a>
             <a class="nav"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M8 13h8M8 17h5"/></svg>报告</a>
-            <a class="nav active"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2m2 0v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/></svg>清理</a>
+            <a class="nav active"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3v5h5"/><path d="M3.05 13A9 9 0 1 0 6 5.3L3 8"/><path d="M12 7v5l4 2"/></svg>历史</a>
             <a class="nav"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6"/></svg>设置</a>
           </nav>
           <div class="sp"></div>
@@ -936,7 +988,7 @@
 
     <!-- C5 回收站 -->
     <figure>
-      <figcaption><span class="num">C5</span><span class="t">回收站</span><span class="d">清理的东西都在,逐条可还原</span></figcaption>
+      <figcaption><span class="num">C5</span><span class="t">历史与回撤</span><span class="d">最近一次可撤回,更早只读</span></figcaption>
       <div class="win" style="min-height:800px">
         <div class="traffic"><span class="r"></span><span class="y"></span><span class="g"></span></div>
         <aside class="sidebar">
@@ -945,18 +997,17 @@
           <nav>
             <a class="nav"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M9 22V12h6v10"/></svg>体检</a>
             <a class="nav"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M8 13h8M8 17h5"/></svg>报告</a>
-            <a class="nav active"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2m2 0v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/></svg>清理</a>
+            <a class="nav active"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3v5h5"/><path d="M3.05 13A9 9 0 1 0 6 5.3L3 8"/><path d="M12 7v5l4 2"/></svg>历史</a>
             <a class="nav"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6"/></svg>设置</a>
           </nav>
           <div class="sp"></div>
           <div class="rt"><div class="micro">已接入 Runtime</div><div class="rtrow"><span class="d"></span>Claude Code</div><div class="rtrow"><span class="d"></span>Codex</div><div class="rtfoot">14 个项目 · 全机</div></div>
         </aside>
         <main class="main">
-          <div class="chead"><div><div class="bracket">[ recycle_bin / 可还原 ]</div><h2>回收站</h2><div class="note"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7v6h6"/><path d="M3 13a9 9 0 1 0 3-7.7L3 8"/></svg>清理的东西都在这,30 天内随时还原。</div></div><div class="tot"><b>1.6 GB</b><span>占用 · 30 天后自动清空</span></div></div>
-          <div class="binrow"><div class="bic"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/></svg></div><div class="bn">218 个旧 session<small>来自:一键清理</small></div><div class="bsz">1.3 GB</div><div class="bexp">29 天后永久删除</div><button class="pill-btn glass sm brestore">还原</button></div>
-          <div class="binrow"><div class="bic"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2 2 7l10 5 10-5z"/><path d="M2 17l10 5 10-5"/></svg></div><div class="bn">31 个技能目录项<small>来自:一键清理</small></div><div class="bsz">—</div><div class="bexp">29 天后永久删除</div><button class="pill-btn glass sm brestore">还原</button></div>
-          <div class="binrow"><div class="bic"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg></div><div class="bn">矛盾记忆原文 ×2、失效引用 ×1<small>来自:合并 / 删除</small></div><div class="bsz">—</div><div class="bexp">29 天后永久删除</div><button class="pill-btn glass sm brestore">还原</button></div>
-          <div class="binrow"><div class="bic"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg></div><div class="bn">孤儿缓存与日志<small>来自:上周清理</small></div><div class="bsz">240 MB</div><div class="bexp">22 天后永久删除</div><button class="pill-btn glass sm brestore">还原</button></div>
+          <div class="chead"><div><div class="bracket">[ history / reversible ]</div><h2>历史与回撤</h2><div class="note"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7v6h6"/><path d="M3 13a9 9 0 1 0 3-7.7L3 8"/></svg>只有最近一次清理可以撤回;更早的历史只保留记录与来源,不再提供恢复入口。</div></div><div class="tot"><b>1 次</b><span>可撤回 · 30 天暂存</span></div></div>
+          <div class="binrow" style="border-color:rgba(52,211,153,.45);box-shadow:0 22px 46px -24px rgba(52,211,153,.32)"><div class="bic" style="background:var(--mint-bg);color:var(--mint-deep)"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7v6h6"/><path d="M3 13a9 9 0 1 0 3-7.7L3 8"/></svg></div><div class="bn">刚刚 · 一键清理<small>218 session(1.3 GB)· 31 个技能 · 4 条记忆 —— 全部暂存回收站</small></div><div style="margin-left:auto;display:flex;align-items:center;gap:12px"><span class="st good">最近一次 · 可撤回</span><button class="pill-btn glass sm">查看新报告</button><button class="pill-btn dark sm">撤回最近一次 ↗</button></div></div>
+          <div class="binrow"><div class="bic"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg></div><div class="bn">昨天 · 手动保留 office-hours<small>来源:工具重叠详情 · 后续会降低同类清理优先级</small></div><button class="pill-btn glass sm" style="margin-left:auto">查看来源</button></div>
+          <div class="binrow"><div class="bic"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/></svg></div><div class="bn">7 天前 · 清理旧日志<small>240 MB 在回收站 · 来源:上周清理</small></div><div class="bexp" style="margin-left:auto">22 天后自动清空</div><button class="pill-btn glass sm" style="margin-left:16px">查看记录</button></div>
           <div class="cbar" style="margin-top:auto;display:flex;align-items:center;gap:16px;padding-top:22px;border-top:1px solid var(--line)"><div class="s" style="font-size:.9rem;color:var(--faint)">永久删除后无法恢复</div><div class="r" style="margin-left:auto;display:flex;gap:12px"><button class="pill-btn danger">清空回收站</button></div></div>
         </main>
       </div>
@@ -976,7 +1027,7 @@
           <nav>
             <a class="nav"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M9 22V12h6v10"/></svg>体检</a>
             <a class="nav"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M8 13h8M8 17h5"/></svg>报告</a>
-            <a class="nav"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2m2 0v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/></svg>清理</a>
+            <a class="nav"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3v5h5"/><path d="M3.05 13A9 9 0 1 0 6 5.3L3 8"/><path d="M12 7v5l4 2"/></svg>历史</a>
             <a class="nav active"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6"/></svg>设置</a>
           </nav>
           <div class="sp"></div>
@@ -1020,7 +1071,7 @@
           <nav>
             <a class="nav"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M9 22V12h6v10"/></svg>体检</a>
             <a class="nav"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M8 13h8M8 17h5"/></svg>报告</a>
-            <a class="nav"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2m2 0v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/></svg>清理</a>
+            <a class="nav"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3v5h5"/><path d="M3.05 13A9 9 0 1 0 6 5.3L3 8"/><path d="M12 7v5l4 2"/></svg>历史</a>
             <a class="nav active"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6"/></svg>设置</a>
           </nav>
           <div class="sp"></div>

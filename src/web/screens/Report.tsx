@@ -1,6 +1,6 @@
 import { Button, ScoreRing } from "../components/ui";
 import { Icon } from "../components/Icon";
-import { DimensionCard, FeatureCard } from "../components/blocks";
+import { IssueRow } from "../components/blocks";
 import type { ScanReport, DebtDimension } from "../../core/types";
 
 export function Report({
@@ -14,12 +14,11 @@ export function Report({
   onClean: () => void;
   onDimension: (d: DebtDimension) => void;
 }) {
-  const memory = report.dimensions.find((d) => d.dimension === "memory");
-  const others = report.dimensions.filter((d) => d.dimension !== "memory");
-  const memEvidence = report.findings
-    .filter((f) => f.dimension === "memory")
-    .flatMap((f) => f.evidence)
-    .slice(0, 4);
+  const evidenceFor = (dim: DebtDimension) =>
+    report.findings
+      .filter((f) => f.dimension === dim)
+      .flatMap((f) => f.evidence)
+      .slice(0, 3);
   const cleanCount = report.summary.safeCount + report.summary.manualCount;
   const finishedAt = new Date(report.finishedAt);
   const when = `${timeStr(finishedAt)} · 全机扫描 · ${report.runtimes
@@ -54,12 +53,14 @@ export function Report({
         </div>
       </div>
 
-      <div className="bento">
-        {memory && (
-          <FeatureCard d={memory} evidence={memEvidence} onFix={() => onDimension("memory")} />
-        )}
-        {others.map((d) => (
-          <DimensionCard key={d.dimension} d={d} onFix={() => onDimension(d.dimension)} />
+      <div className="itree">
+        {report.dimensions.map((d) => (
+          <IssueRow
+            key={d.dimension}
+            d={d}
+            evidence={evidenceFor(d.dimension)}
+            onFix={() => onDimension(d.dimension)}
+          />
         ))}
       </div>
 
