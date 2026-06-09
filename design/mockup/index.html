@@ -1,0 +1,579 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Kempt · 客户端界面设计</title>
+<script src="https://mcp.figma.com/mcp/html-to-design/capture.js" async></script>
+<style>
+  :root{
+    --canvas:#0A0B0D;
+    --win:#121419;
+    --sidebar:#0E1014;
+    --surface:#181B21;
+    --surface-2:#1D2128;
+    --line:rgba(255,255,255,0.07);
+    --line-strong:rgba(255,255,255,0.12);
+    --text:#ECEEF1;
+    --text-2:#98A0AB;
+    --text-3:#626974;
+    --mint:#34D9A0;
+    --mint-2:#27C4B0;
+    --mint-dim:rgba(52,217,160,0.13);
+    --amber:#F2B33D;
+    --amber-dim:rgba(242,179,61,0.13);
+    --red:#F46E6E;
+    --red-dim:rgba(244,110,110,0.13);
+    --indigo:#7C8CFF;
+    --radius:16px;
+    --font:-apple-system,BlinkMacSystemFont,"SF Pro Display","SF Pro Text","Inter","PingFang SC","Helvetica Neue",sans-serif;
+    --mono:"SF Mono","JetBrains Mono","Menlo",ui-monospace,monospace;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  body{
+    background:var(--canvas);
+    font-family:var(--font);
+    color:var(--text);
+    -webkit-font-smoothing:antialiased;
+    line-height:1.5;
+  }
+  .board{padding:80px 80px 120px}
+  .board-head{margin-bottom:64px;max-width:1120px}
+  .board-head .eyebrow{display:inline-flex;align-items:center;gap:8px;font-size:13px;font-weight:600;letter-spacing:.04em;color:var(--mint);text-transform:uppercase;margin-bottom:18px}
+  .board-head h1{font-size:40px;font-weight:700;letter-spacing:-.02em;margin-bottom:14px}
+  .board-head p{font-size:17px;color:var(--text-2);max-width:760px}
+  .grid{display:grid;grid-template-columns:repeat(2,1120px);gap:88px 80px;align-items:start}
+
+  figure{margin:0}
+  figcaption{display:flex;align-items:baseline;gap:14px;margin-bottom:22px;padding-left:4px}
+  figcaption .num{font-family:var(--mono);font-size:13px;font-weight:600;color:var(--mint);background:var(--mint-dim);padding:3px 9px;border-radius:7px}
+  figcaption .t{font-size:19px;font-weight:650;letter-spacing:-.01em}
+  figcaption .d{font-size:14px;color:var(--text-3)}
+
+  /* ===== window chrome ===== */
+  .window{
+    position:relative;width:1120px;min-height:760px;
+    background:var(--win);border:1px solid var(--line);
+    border-radius:var(--radius);overflow:hidden;display:flex;
+    box-shadow:0 40px 80px -24px rgba(0,0,0,.7),0 0 0 1px rgba(0,0,0,.3);
+  }
+  .traffic{position:absolute;top:18px;left:20px;display:flex;gap:8px;z-index:5}
+  .traffic span{width:12px;height:12px;border-radius:50%}
+  .traffic .r{background:#FF5F57}.traffic .y{background:#FEBC2E}.traffic .g{background:#28C840}
+
+  /* ===== sidebar ===== */
+  .sidebar{width:228px;flex:none;background:var(--sidebar);border-right:1px solid var(--line);
+    padding:56px 16px 18px;display:flex;flex-direction:column}
+  .brand{display:flex;align-items:center;gap:10px;padding:0 12px 6px;margin-bottom:26px}
+  .brand .mark{width:30px;height:30px;border-radius:9px;background:linear-gradient(135deg,var(--mint),var(--mint-2));
+    display:flex;align-items:center;justify-content:center;color:#06231B;box-shadow:0 4px 14px -2px rgba(52,217,160,.5)}
+  .brand .name{font-size:18px;font-weight:700;letter-spacing:-.01em}
+  nav{display:flex;flex-direction:column;gap:3px}
+  .nav{display:flex;align-items:center;gap:12px;padding:10px 12px;border-radius:10px;color:var(--text-2);
+    font-size:14.5px;font-weight:550;cursor:default}
+  .nav svg{width:18px;height:18px;flex:none;opacity:.85}
+  .nav.active{background:var(--surface-2);color:var(--text)}
+  .nav.active svg{color:var(--mint);opacity:1}
+  .nav .badge{margin-left:auto;font-size:11.5px;font-weight:650;font-family:var(--mono);
+    background:var(--red-dim);color:var(--red);padding:1px 7px;border-radius:20px}
+  .sidebar .spacer{flex:1}
+  .runtime{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:13px 14px}
+  .runtime .rt-h{font-size:11.5px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:var(--text-3);margin-bottom:10px}
+  .rt-row{display:flex;align-items:center;gap:9px;font-size:13.5px;color:var(--text);margin-bottom:7px}
+  .rt-row .dot{width:7px;height:7px;border-radius:50%;background:var(--mint);box-shadow:0 0 8px var(--mint)}
+  .rt-foot{font-size:12px;color:var(--text-3);margin-top:9px;padding-top:10px;border-top:1px solid var(--line)}
+
+  /* ===== main ===== */
+  .main{flex:1;padding:56px 44px 40px;display:flex;flex-direction:column;min-width:0}
+  .reassure{display:flex;align-items:center;gap:18px;font-size:12.5px;color:var(--text-3);margin-top:30px;justify-content:center}
+  .reassure span{display:inline-flex;align-items:center;gap:6px}
+  .reassure svg{width:14px;height:14px;color:var(--mint);opacity:.9}
+
+  /* center scan layouts */
+  .center{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center}
+  .center h2{font-size:30px;font-weight:700;letter-spacing:-.02em;margin-bottom:12px}
+  .center .sub{font-size:15px;color:var(--text-2);margin-bottom:44px}
+  .center .sub b{color:var(--text);font-weight:600}
+
+  .dial{position:relative;width:248px;height:248px;display:flex;align-items:center;justify-content:center;margin-bottom:8px}
+  .dial svg{position:absolute;inset:0;width:100%;height:100%;transform:rotate(-90deg)}
+  .dial .track{fill:none;stroke:rgba(255,255,255,.06);stroke-width:6}
+  .dial .prog{fill:none;stroke:url(#mg);stroke-width:6;stroke-linecap:round}
+  .dial .glow{position:absolute;inset:24px;border-radius:50%;background:radial-gradient(circle,rgba(52,217,160,.18),transparent 70%)}
+  .dial-btn{position:relative;width:172px;height:172px;border-radius:50%;border:none;cursor:pointer;
+    background:linear-gradient(150deg,var(--mint),var(--mint-2));color:#06231B;
+    display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;
+    box-shadow:0 16px 40px -8px rgba(52,217,160,.55),inset 0 1px 0 rgba(255,255,255,.3)}
+  .dial-btn svg{position:static;width:34px;height:34px;transform:none;stroke-width:2.2}
+  .dial-btn span{font-size:17px;font-weight:700;letter-spacing:.01em}
+  .dial-center{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px}
+  .dial-center .pct{font-size:46px;font-weight:750;letter-spacing:-.03em;line-height:1}
+  .dial-center .pct small{font-size:22px;font-weight:600;color:var(--text-2)}
+  .dial-center .lbl{font-size:13.5px;color:var(--text-2)}
+
+  .scanlist{margin-top:42px;width:340px;display:flex;flex-direction:column;gap:3px;text-align:left}
+  .scanitem{display:flex;align-items:center;gap:12px;padding:10px 14px;border-radius:10px;font-size:14px}
+  .scanitem.done{color:var(--text-2)}
+  .scanitem.active{background:var(--surface);color:var(--text)}
+  .scanitem.todo{color:var(--text-3)}
+  .scanitem .ic{width:20px;height:20px;flex:none;display:flex;align-items:center;justify-content:center}
+  .scanitem.done .ic{color:var(--mint)}
+  .scanitem.active .ic svg{color:var(--mint);animation:spin 1.4s linear infinite}
+  .scanitem .meta{margin-left:auto;font-size:12.5px;color:var(--text-3);font-family:var(--mono)}
+  @keyframes spin{to{transform:rotate(360deg)}}
+
+  /* ===== report ===== */
+  .head{display:flex;align-items:flex-start;gap:16px;margin-bottom:26px}
+  .head .htext h2{font-size:25px;font-weight:700;letter-spacing:-.02em}
+  .head .htext .when{font-size:13px;color:var(--text-3);margin-top:5px;display:flex;align-items:center;gap:7px}
+  .head .htext .when svg{width:13px;height:13px}
+  .head .actions{margin-left:auto;display:flex;gap:10px;align-items:center}
+  .btn{display:inline-flex;align-items:center;gap:8px;font-size:14px;font-weight:600;padding:10px 16px;border-radius:10px;border:1px solid var(--line-strong);
+    background:var(--surface);color:var(--text);cursor:pointer}
+  .btn svg{width:16px;height:16px}
+  .btn.ghost{background:transparent}
+  .btn.primary{background:linear-gradient(150deg,var(--mint),var(--mint-2));color:#06231B;border:none;
+    box-shadow:0 8px 22px -6px rgba(52,217,160,.5)}
+  .btn.lg{padding:13px 22px;font-size:15px}
+
+  .verdict{display:flex;align-items:center;gap:26px;background:linear-gradient(180deg,var(--surface),rgba(24,27,33,.4));
+    border:1px solid var(--line);border-radius:14px;padding:24px 26px;margin-bottom:24px}
+  .score-ring{position:relative;width:104px;height:104px;flex:none}
+  .score-ring svg{width:100%;height:100%;transform:rotate(-90deg)}
+  .score-ring .t{fill:none;stroke:rgba(255,255,255,.07);stroke-width:8}
+  .score-ring .p{fill:none;stroke:url(#ag);stroke-width:8;stroke-linecap:round}
+  .score-ring .c{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center}
+  .score-ring .c b{font-size:30px;font-weight:750;letter-spacing:-.02em;line-height:1}
+  .score-ring .c span{font-size:11px;color:var(--text-3);margin-top:3px}
+  .verdict .vtext h3{font-size:19px;font-weight:700;letter-spacing:-.01em;margin-bottom:7px}
+  .verdict .vtext p{font-size:14.5px;color:var(--text-2)}
+  .verdict .vtext p b{color:var(--amber);font-weight:650}
+  .verdict .vtext .worst{color:var(--red)}
+
+  .cards{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+  .card{background:var(--surface);border:1px solid var(--line);border-radius:13px;padding:18px;display:flex;flex-direction:column;gap:11px}
+  .card.feat{grid-column:1/-1;border-color:rgba(244,110,110,.32);background:linear-gradient(180deg,rgba(244,110,110,.05),var(--surface))}
+  .card .crow{display:flex;align-items:center;gap:11px}
+  .card .cic{width:34px;height:34px;border-radius:9px;display:flex;align-items:center;justify-content:center;flex:none}
+  .card .cic svg{width:18px;height:18px}
+  .cic.red{background:var(--red-dim);color:var(--red)}
+  .cic.amber{background:var(--amber-dim);color:var(--amber)}
+  .cic.mint{background:var(--mint-dim);color:var(--mint)}
+  .card .cname{font-size:15.5px;font-weight:650}
+  .pill{margin-left:auto;font-size:12px;font-weight:650;padding:3px 11px;border-radius:20px}
+  .pill.red{background:var(--red-dim);color:var(--red)}
+  .pill.amber{background:var(--amber-dim);color:var(--amber)}
+  .pill.mint{background:var(--mint-dim);color:var(--mint)}
+  .card .cbody{font-size:14px;color:var(--text-2);line-height:1.55}
+  .card .cbody b{color:var(--text);font-weight:600}
+  .card .cfoot{display:flex;align-items:center;margin-top:auto;padding-top:4px}
+  .card .fix{font-size:13.5px;font-weight:600;color:var(--mint);display:inline-flex;align-items:center;gap:6px}
+  .card .fix svg{width:15px;height:15px}
+  .card .none{font-size:13px;color:var(--text-3)}
+  .garnish{display:flex;align-items:center;gap:9px;justify-content:center;margin-top:22px;font-size:12.5px;color:var(--text-3)}
+  .garnish svg{width:14px;height:14px;color:var(--mint)}
+  .garnish b{color:var(--text-2);font-weight:600}
+
+  /* ===== detail ===== */
+  .crumb{display:flex;align-items:center;gap:8px;font-size:13px;color:var(--text-3);margin-bottom:18px}
+  .crumb svg{width:14px;height:14px}
+  .crumb b{color:var(--text-2);font-weight:600}
+  .dhead{display:flex;align-items:center;gap:13px;margin-bottom:8px}
+  .dhead .cic{width:38px;height:38px;border-radius:10px}
+  .dhead h2{font-size:23px;font-weight:700;letter-spacing:-.02em}
+  .dsum{font-size:14.5px;color:var(--text-2);margin-bottom:24px;max-width:620px}
+  .dsum b{color:var(--text)}
+  .finding{display:flex;gap:15px;background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:16px 18px;margin-bottom:11px}
+  .finding .sev{width:9px;height:9px;border-radius:50%;margin-top:7px;flex:none}
+  .sev.red{background:var(--red)}.sev.amber{background:var(--amber)}
+  .finding .fmain{flex:1;min-width:0}
+  .finding .ftitle{font-size:15px;font-weight:650;margin-bottom:6px}
+  .finding .why{font-size:13.5px;color:var(--text-2);margin-bottom:11px}
+  .finding .files{display:flex;flex-wrap:wrap;gap:7px;margin-bottom:12px}
+  .finding .file{font-family:var(--mono);font-size:12px;color:var(--text-2);background:#0E1014;border:1px solid var(--line);
+    padding:4px 9px;border-radius:7px}
+  .finding .file.del{text-decoration:line-through;color:var(--text-3)}
+  .finding .frow{display:flex;align-items:center;gap:10px}
+  .sugg{font-size:13px;color:var(--text);background:var(--mint-dim);border:1px solid rgba(52,217,160,.25);
+    padding:5px 11px;border-radius:8px;display:inline-flex;align-items:center;gap:7px;font-weight:550}
+  .sugg svg{width:14px;height:14px;color:var(--mint)}
+  .conf{font-size:12px;font-weight:600;padding:2px 9px;border-radius:7px}
+  .conf.high{background:var(--mint-dim);color:var(--mint)}
+  .conf.review{background:var(--surface-2);color:var(--text-3)}
+  .finding .check{margin-left:auto;flex:none;align-self:flex-start}
+  .cb{width:22px;height:22px;border-radius:7px;border:1.5px solid var(--line-strong);display:flex;align-items:center;justify-content:center}
+  .cb.on{background:var(--mint);border-color:var(--mint);color:#06231B}
+  .cb svg{width:14px;height:14px;stroke-width:3}
+
+  /* ===== clean ===== */
+  .clean-head{display:flex;align-items:flex-end;gap:16px;margin-bottom:24px}
+  .clean-head h2{font-size:25px;font-weight:700;letter-spacing:-.02em}
+  .clean-head .note{font-size:13.5px;color:var(--mint);margin-top:6px;display:flex;align-items:center;gap:7px}
+  .clean-head .note svg{width:14px;height:14px}
+  .clean-head .tot{margin-left:auto;text-align:right}
+  .clean-head .tot b{font-size:21px;font-weight:700;font-family:var(--mono)}
+  .clean-head .tot span{display:block;font-size:12.5px;color:var(--text-3);margin-top:2px}
+  .group{margin-bottom:20px}
+  .glabel{display:flex;align-items:center;gap:10px;font-size:13px;font-weight:650;color:var(--text-2);margin-bottom:11px;padding-left:2px}
+  .glabel .gt{display:inline-flex;align-items:center;gap:7px}
+  .glabel .gt svg{width:15px;height:15px}
+  .glabel.safe .gt svg{color:var(--mint)}
+  .glabel.manual .gt svg{color:var(--amber)}
+  .glabel .gcount{font-size:12px;color:var(--text-3);font-weight:500}
+  .grow{display:flex;align-items:center;gap:14px;background:var(--surface);border:1px solid var(--line);border-radius:11px;
+    padding:14px 16px;margin-bottom:8px}
+  .grow .what{font-size:14.5px;font-weight:550}
+  .grow .what small{display:block;font-size:12.5px;color:var(--text-3);font-weight:400;margin-top:3px}
+  .grow .act{margin-left:auto;font-size:12.5px;color:var(--text-2);background:var(--surface-2);padding:5px 11px;border-radius:8px}
+  .grow .sz{font-size:13px;font-family:var(--mono);color:var(--text-2);min-width:72px;text-align:right}
+  .grow.manual{border-style:dashed;background:transparent}
+  .grow .preview{margin-left:auto;font-size:13px;font-weight:600;color:var(--indigo);display:inline-flex;align-items:center;gap:6px}
+  .grow .preview svg{width:14px;height:14px}
+  .cleanbar{margin-top:auto;display:flex;align-items:center;gap:16px;padding-top:20px;border-top:1px solid var(--line)}
+  .cleanbar .summary{font-size:13.5px;color:var(--text-2)}
+  .cleanbar .summary b{color:var(--text);font-weight:650}
+  .cleanbar .right{margin-left:auto;display:flex;gap:10px;align-items:center}
+</style>
+</head>
+<body>
+<!-- shared svg gradients -->
+<svg width="0" height="0" style="position:absolute"><defs>
+  <linearGradient id="mg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#34D9A0"/><stop offset="1" stop-color="#27C4B0"/></linearGradient>
+  <linearGradient id="ag" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#F2B33D"/><stop offset="1" stop-color="#F46E6E"/></linearGradient>
+</defs></svg>
+
+<div class="board">
+  <div class="board-head">
+    <div class="eyebrow">◆ Kempt · keep your agents kempt</div>
+    <h1>桌面客户端 · 界面设计稿</h1>
+    <p>给 Claude Code / Codex 重度用户的本地"Agent 债"管家。两大模块:<b style="color:var(--text)">分析器</b>(扫 → 诊断 → 报告)与<b style="color:var(--text)">清理器</b>(看报告 → 一键收拾)。深色、克制、有观点——不是图表墙。</p>
+  </div>
+
+  <div class="grid">
+
+    <!-- ============ 01 首页 / 体检入口 ============ -->
+    <figure>
+      <figcaption><span class="num">01</span><span class="t">首页 · 体检入口</span><span class="d">大号扫描按钮,一眼知道干什么</span></figcaption>
+      <div class="window">
+        <div class="traffic"><span class="r"></span><span class="y"></span><span class="g"></span></div>
+        <aside class="sidebar">
+          <div class="brand"><span class="mark"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9z"/></svg></span><span class="name">Kempt</span></div>
+          <nav>
+            <a class="nav active"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M9 22V12h6v10"/></svg>体检</a>
+            <a class="nav"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M8 13h8M8 17h5"/></svg>报告</a>
+            <a class="nav"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2m2 0v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/></svg>清理</a>
+            <a class="nav"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6"/></svg>设置</a>
+          </nav>
+          <div class="spacer"></div>
+          <div class="runtime">
+            <div class="rt-h">已接入 Runtime</div>
+            <div class="rt-row"><span class="dot"></span>Claude Code</div>
+            <div class="rt-row"><span class="dot"></span>Codex</div>
+            <div class="rt-foot">14 个项目 · 全机扫描</div>
+          </div>
+        </aside>
+        <main class="main">
+          <div class="center">
+            <h2>给你的 Agent 做一次体检</h2>
+            <div class="sub">上次扫描:<b>从未</b> · 检测到 <b>2 个 Runtime</b>、<b>14 个项目</b></div>
+            <div class="dial">
+              <svg viewBox="0 0 248 248"><circle class="track" cx="124" cy="124" r="116"/><circle class="prog" cx="124" cy="124" r="116" stroke-dasharray="729" stroke-dashoffset="620" opacity=".5"/></svg>
+              <div class="dial-glow"></div>
+              <button class="dial-btn">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9z"/><path d="M19 14v4M21 16h-4M5 5v3M6.5 6.5h-3"/></svg>
+                <span>立即扫描</span>
+              </button>
+            </div>
+            <div class="reassure">
+              <span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7z"/><circle cx="12" cy="12" r="3"/></svg>只读扫描</span>
+              <span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>本地完成 · 不上传</span>
+              <span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5 10 17l9-10"/></svg>不碰密钥 / 活跃会话</span>
+            </div>
+          </div>
+        </main>
+      </div>
+    </figure>
+
+    <!-- ============ 02 扫描中 ============ -->
+    <figure>
+      <figcaption><span class="num">02</span><span class="t">扫描中</span><span class="d">一条龙自动跑,逐项勾选</span></figcaption>
+      <div class="window">
+        <div class="traffic"><span class="r"></span><span class="y"></span><span class="g"></span></div>
+        <aside class="sidebar">
+          <div class="brand"><span class="mark"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9z"/></svg></span><span class="name">Kempt</span></div>
+          <nav>
+            <a class="nav active"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M9 22V12h6v10"/></svg>体检</a>
+            <a class="nav"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M8 13h8M8 17h5"/></svg>报告</a>
+            <a class="nav"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2m2 0v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/></svg>清理</a>
+            <a class="nav"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6"/></svg>设置</a>
+          </nav>
+          <div class="spacer"></div>
+          <div class="runtime">
+            <div class="rt-h">已接入 Runtime</div>
+            <div class="rt-row"><span class="dot"></span>Claude Code</div>
+            <div class="rt-row"><span class="dot"></span>Codex</div>
+            <div class="rt-foot">14 个项目 · 全机扫描</div>
+          </div>
+        </aside>
+        <main class="main">
+          <div class="center">
+            <div class="dial">
+              <svg viewBox="0 0 248 248"><circle class="track" cx="124" cy="124" r="116"/><circle class="prog" cx="124" cy="124" r="116" stroke-dasharray="729" stroke-dashoffset="277"/></svg>
+              <div class="dial-center">
+                <div class="pct">62<small>%</small></div>
+                <div class="lbl">正在检测指令冲突…</div>
+              </div>
+            </div>
+            <div class="scanlist">
+              <div class="scanitem done"><span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5 10 17l9-10"/></svg></span>记忆<span class="meta">38 条</span></div>
+              <div class="scanitem done"><span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5 10 17l9-10"/></svg></span>技能与 MCP<span class="meta">45 项</span></div>
+              <div class="scanitem active"><span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-6.2-8.5"/></svg></span>指令冲突<span class="meta">进行中</span></div>
+              <div class="scanitem todo"><span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/></svg></span>常驻进程<span class="meta">等待</span></div>
+              <div class="scanitem todo"><span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/></svg></span>可回收残留<span class="meta">等待</span></div>
+            </div>
+          </div>
+        </main>
+      </div>
+    </figure>
+
+    <!-- ============ 03 Agent 债报告 (HERO) ============ -->
+    <figure style="grid-column:1/-1">
+      <figcaption><span class="num">03</span><span class="t">Agent 债报告 · 核心界面</span><span class="d">一个总判断 + 5 张维度卡:点名问题、给出动作。记忆污染为主角</span></figcaption>
+      <div class="window" style="width:100%;min-height:880px">
+        <div class="traffic"><span class="r"></span><span class="y"></span><span class="g"></span></div>
+        <aside class="sidebar">
+          <div class="brand"><span class="mark"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9z"/></svg></span><span class="name">Kempt</span></div>
+          <nav>
+            <a class="nav"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M9 22V12h6v10"/></svg>体检</a>
+            <a class="nav active"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M8 13h8M8 17h5"/></svg>报告</a>
+            <a class="nav"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2m2 0v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/></svg>清理<span class="badge">5</span></a>
+            <a class="nav"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6"/></svg>设置</a>
+          </nav>
+          <div class="spacer"></div>
+          <div class="runtime">
+            <div class="rt-h">已接入 Runtime</div>
+            <div class="rt-row"><span class="dot"></span>Claude Code</div>
+            <div class="rt-row"><span class="dot"></span>Codex</div>
+            <div class="rt-foot">14 个项目 · 全机扫描</div>
+          </div>
+        </aside>
+        <main class="main">
+          <div class="head">
+            <div class="htext">
+              <h2>Agent 债报告</h2>
+              <div class="when"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>刚刚 · 全机扫描 · Claude Code + Codex</div>
+            </div>
+            <div class="actions">
+              <button class="btn ghost"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-3-6.7L21 8"/><path d="M21 3v5h-5"/></svg>重新扫描</button>
+              <button class="btn primary"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2m2 0v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/></svg>一键清理 5 项</button>
+            </div>
+          </div>
+
+          <div class="verdict">
+            <div class="score-ring">
+              <svg viewBox="0 0 104 104"><circle class="t" cx="52" cy="52" r="44"/><circle class="p" cx="52" cy="52" r="44" stroke-dasharray="276" stroke-dashoffset="88" transform="rotate(-90 52 52)"/></svg>
+              <div class="c"><b>68</b><span>健康度</span></div>
+            </div>
+            <div class="vtext">
+              <h3>你的 Agent 有 3 处明显的债,正在变笨。</h3>
+              <p><span class="worst">最严重:记忆污染</span> —— 3 条记忆自相矛盾、1 条指向已删的文件,Agent 每次都读。先收拾记忆,再清 <b>31 个</b>没用过的技能。</p>
+            </div>
+          </div>
+
+          <div class="cards">
+            <div class="card feat">
+              <div class="crow">
+                <span class="cic red"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg></span>
+                <span class="cname">记忆污染</span>
+                <span class="pill red">严重</span>
+              </div>
+              <div class="cbody"><b>3 条记忆自相矛盾,1 条指向已删除的 <span style="font-family:var(--mono);font-size:13px">docs/prd-v0.md</span>。</b>这些便利贴 Agent 每次会话都读,正被悄悄带偏——它会一会儿自动提交、一会儿又不提交。</div>
+              <div class="cfoot"><span class="fix">看证据并收拾(4)<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg></span></div>
+            </div>
+
+            <div class="card">
+              <div class="crow">
+                <span class="cic amber"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2 2 7l10 5 10-5z"/><path d="M2 17l10 5 10-5M2 12l10 5 10-5"/></svg></span>
+                <span class="cname">工具重叠</span>
+                <span class="pill amber">注意</span>
+              </div>
+              <div class="cbody">45 个技能里 <b>31 个三个月没用过</b>,白占 <b>12%</b> 上下文预算——每次会话都在读这本没用的目录。</div>
+              <div class="cfoot"><span class="fix">收拾(31)<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg></span></div>
+            </div>
+
+            <div class="card">
+              <div class="crow">
+                <span class="cic amber"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><path d="M12 9v4M12 17h.01"/></svg></span>
+                <span class="cname">指令冲突</span>
+                <span class="pill amber">注意</span>
+              </div>
+              <div class="cbody">CLAUDE.md 与某 skill 对<b>"提交规范"</b>给了相反的规则,Agent 听谁的全看运气。</div>
+              <div class="cfoot"><span class="fix">查看(2)<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg></span></div>
+            </div>
+
+            <div class="card">
+              <div class="crow">
+                <span class="cic mint"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 12h-4l-3 9L9 3l-3 9H2"/></svg></span>
+                <span class="cname">常驻运行态</span>
+                <span class="pill mint">良好</span>
+              </div>
+              <div class="cbody">无僵尸进程,后台 daemon 数量正常、内存占用健康。<b>暂时不用管。</b></div>
+              <div class="cfoot"><span class="none">无需操作</span></div>
+            </div>
+
+            <div class="card">
+              <div class="crow">
+                <span class="cic amber"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2m2 0v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/></svg></span>
+                <span class="cname">可回收残留</span>
+                <span class="pill amber">注意</span>
+              </div>
+              <div class="cbody"><b>218 个旧 session</b>(超 30 天)、<b>1.4 GB</b> 缓存可安全回收——它们是旧日记,留着只占地方。</div>
+              <div class="cfoot"><span class="fix">清理(1.4 GB)<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg></span></div>
+            </div>
+          </div>
+
+          <div class="garnish"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 12h-4l-3 9L9 3l-3 9H2"/></svg>本月你已收拾 <b>12 条记忆</b>、回收 <b>1.2 GB</b>,Agent 健康度从 51 升到 68。</div>
+        </main>
+      </div>
+    </figure>
+
+    <!-- ============ 04 记忆污染详情 ============ -->
+    <figure>
+      <figcaption><span class="num">04</span><span class="t">记忆污染 · 详情</span><span class="d">展开看证据,每条给建议 + 置信度</span></figcaption>
+      <div class="window">
+        <div class="traffic"><span class="r"></span><span class="y"></span><span class="g"></span></div>
+        <aside class="sidebar">
+          <div class="brand"><span class="mark"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9z"/></svg></span><span class="name">Kempt</span></div>
+          <nav>
+            <a class="nav"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M9 22V12h6v10"/></svg>体检</a>
+            <a class="nav active"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M8 13h8M8 17h5"/></svg>报告</a>
+            <a class="nav"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2m2 0v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/></svg>清理<span class="badge">5</span></a>
+            <a class="nav"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6"/></svg>设置</a>
+          </nav>
+          <div class="spacer"></div>
+          <div class="runtime">
+            <div class="rt-h">已接入 Runtime</div>
+            <div class="rt-row"><span class="dot"></span>Claude Code</div>
+            <div class="rt-row"><span class="dot"></span>Codex</div>
+            <div class="rt-foot">14 个项目 · 全机扫描</div>
+          </div>
+        </aside>
+        <main class="main">
+          <div class="crumb"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"/></svg>Agent 债报告 / <b>记忆污染</b></div>
+          <div class="dhead">
+            <span class="cic red"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg></span>
+            <h2>记忆污染</h2>
+            <span class="pill red">4 个问题 · 严重</span>
+          </div>
+          <div class="dsum">记忆是 Agent 每次会话都会读的"便利贴"。<b>下面这些正在互相打架或已经失效</b>,是让 Agent 行为飘忽的头号原因。勾选要收拾的,稍后一起处理。</div>
+
+          <div class="finding">
+            <span class="sev red"></span>
+            <div class="fmain">
+              <div class="ftitle">两条记忆自相矛盾:是否自动提交</div>
+              <div class="why">一条说"改完自动 commit",另一条说"提交前必须等我确认"。Agent 每次随机选一个。</div>
+              <div class="files"><span class="file">feedback/auto-commit.md</span><span class="file">project/commit-style.md</span></div>
+              <div class="frow"><span class="sugg"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>建议:保留较新的一条</span><span class="conf review">待确认</span></div>
+            </div>
+            <div class="check"><div class="cb on"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg></div></div>
+          </div>
+
+          <div class="finding">
+            <span class="sev red"></span>
+            <div class="fmain">
+              <div class="ftitle">记忆指向已删除的文件</div>
+              <div class="why">引用的文件已经不在了,这条记忆等于在给 Agent 一个死链接。</div>
+              <div class="files"><span class="file del">docs/prd-v0.md</span></div>
+              <div class="frow"><span class="sugg"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>建议:删除失效引用</span><span class="conf high">高置信</span></div>
+            </div>
+            <div class="check"><div class="cb on"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg></div></div>
+          </div>
+
+          <div class="finding">
+            <span class="sev amber"></span>
+            <div class="fmain">
+              <div class="ftitle">跨项目串味</div>
+              <div class="why">A 项目的部署密钥命名规则混进了全局记忆,会污染其他项目的判断。</div>
+              <div class="files"><span class="file">global/deploy-naming.md</span></div>
+              <div class="frow"><span class="sugg"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>建议:降为项目级</span><span class="conf review">待确认</span></div>
+            </div>
+            <div class="check"><div class="cb"></div></div>
+          </div>
+
+          <div class="finding">
+            <span class="sev amber"></span>
+            <div class="fmain">
+              <div class="ftitle">陈旧记忆:6 条 90 天未更新且文件已不存在</div>
+              <div class="why">这些是旧便利贴,描述的代码早就改了,留着只会误导。</div>
+              <div class="frow"><span class="sugg"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>建议:归档(可还原)</span><span class="conf high">高置信</span></div>
+            </div>
+            <div class="check"><div class="cb on"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg></div></div>
+          </div>
+
+          <div class="cleanbar">
+            <div class="summary">已选 <b>3 / 4</b> 项</div>
+            <div class="right"><button class="btn primary">应用选中的修改</button></div>
+          </div>
+        </main>
+      </div>
+    </figure>
+
+    <!-- ============ 05 一键清理 ============ -->
+    <figure>
+      <figcaption><span class="num">05</span><span class="t">一键清理 · 清理器</span><span class="d">按置信度分组,全部可还原</span></figcaption>
+      <div class="window">
+        <div class="traffic"><span class="r"></span><span class="y"></span><span class="g"></span></div>
+        <aside class="sidebar">
+          <div class="brand"><span class="mark"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9z"/></svg></span><span class="name">Kempt</span></div>
+          <nav>
+            <a class="nav"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M9 22V12h6v10"/></svg>体检</a>
+            <a class="nav"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M8 13h8M8 17h5"/></svg>报告</a>
+            <a class="nav active"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2m2 0v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/></svg>清理<span class="badge">5</span></a>
+            <a class="nav"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6"/></svg>设置</a>
+          </nav>
+          <div class="spacer"></div>
+          <div class="runtime">
+            <div class="rt-h">已接入 Runtime</div>
+            <div class="rt-row"><span class="dot"></span>Claude Code</div>
+            <div class="rt-row"><span class="dot"></span>Codex</div>
+            <div class="rt-foot">14 个项目 · 全机扫描</div>
+          </div>
+        </aside>
+        <main class="main">
+          <div class="clean-head">
+            <div>
+              <h2>一键清理</h2>
+              <div class="note"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7v6h6"/><path d="M3 13a9 9 0 1 0 3-7.7L3 8"/></svg>全部进回收站,随时可还原。不碰密钥与活跃会话。</div>
+            </div>
+            <div class="tot"><b>1.6 GB</b><span>可回收 · 36 项</span></div>
+          </div>
+
+          <div class="group">
+            <div class="glabel safe"><span class="gt"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="M9 12l2 2 4-4"/></svg>可安全清理(高置信)</span><span class="gcount">· 已默认勾选,可逆</span></div>
+            <div class="grow"><div class="cb on"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg></div><div class="what">218 个旧 session<small>超过 30 天未打开 · Claude Code + Codex</small></div><div class="act">移到回收站</div><div class="sz">1.3 GB</div></div>
+            <div class="grow"><div class="cb on"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg></div><div class="what">31 个未使用技能<small>三个月零调用 · 释放约 12% 上下文预算</small></div><div class="act">归档目录项</div><div class="sz">—</div></div>
+            <div class="grow"><div class="cb on"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg></div><div class="what">失效记忆引用 ×1、陈旧记忆 ×6<small>指向已删文件 / 90 天未更新</small></div><div class="act">删除 / 归档</div><div class="sz">—</div></div>
+            <div class="grow"><div class="cb on"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg></div><div class="what">孤儿缓存与日志<small>无进程引用 · app-server 残留</small></div><div class="act">删除</div><div class="sz">240 MB</div></div>
+          </div>
+
+          <div class="group">
+            <div class="glabel manual"><span class="gt"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><path d="M12 9v4M12 17h.01"/></svg>建议人工确认</span><span class="gcount">· 改记忆 / 动配置,默认不勾</span></div>
+            <div class="grow manual"><div class="cb"></div><div class="what">合并 2 条矛盾记忆<small>是否自动提交 —— 需要你决定保留哪条</small></div><span class="preview"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7z"/><circle cx="12" cy="12" r="3"/></svg>预览改动</span></div>
+            <div class="grow manual"><div class="cb"></div><div class="what">指令冲突 ×2<small>CLAUDE.md ↔ skill 的提交规范打架</small></div><span class="preview"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7z"/><circle cx="12" cy="12" r="3"/></svg>查看对比</span></div>
+          </div>
+
+          <div class="cleanbar">
+            <div class="summary">已选 <b>4 组</b> · 预计回收 <b>1.6 GB</b> · 可还原</div>
+            <div class="right">
+              <button class="btn ghost">仅归档</button>
+              <button class="btn primary lg"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2m2 0v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/></svg>清理选中项</button>
+            </div>
+          </div>
+        </main>
+      </div>
+    </figure>
+
+  </div>
+</div>
+</body>
+</html>

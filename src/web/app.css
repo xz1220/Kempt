@@ -1,0 +1,198 @@
+/* App shell overrides on top of the extracted design-system.css.
+   The design system was authored as a 1140px "window"; here we run it full-viewport. */
+
+:root {
+  /* macOS hidden-inset titlebar reserve: traffic lights sit at {x:18,y:18},
+     so reserve their top (18) + control height (~14) + a gutter for the brand. */
+  --titlebar-h: 58px;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+}
+
+body {
+  background: var(--canvas);
+  /* design-system body keeps the gradient board bg; flatten it for the running app */
+  background-image: none;
+}
+
+.app-shell {
+  display: flex;
+  height: 100vh;
+  overflow: hidden;
+  background: var(--bg);
+  /* Treat the whole shell as app chrome — not a selectable webpage. Content
+     regions that users may need to copy opt back in below. */
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+/* Frameless (hidden-inset) window has no OS titlebar, so give the user a real
+   strip to drag the window. The top band of the sidebar and main column is the
+   draggable titlebar region; interactive controls opt out via no-drag below. */
+.app-shell .sidebar,
+.app-shell .main {
+  position: relative;
+}
+.app-shell .sidebar::before,
+.app-shell .main::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: var(--titlebar-h);
+  -webkit-app-region: drag;
+  app-region: drag;
+  /* sits behind content so only the empty inset strip is grabbed for dragging */
+  z-index: 0;
+  pointer-events: none;
+}
+
+/* Real DOM drag strip. Tauri/WKWebView does not honor -webkit-app-region CSS on
+   pseudo-elements, so it needs an actual element marked data-tauri-drag-region to
+   move the frameless macOS overlay-titlebar window. The same element stays harmless
+   under Electron via app-region: drag. It spans only the top inset, so the macOS
+   traffic-light controls (drawn above the webview) and all app controls below the
+   inset remain clickable. */
+.app-shell .titlebar-drag {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: var(--titlebar-h);
+  -webkit-app-region: drag;
+  app-region: drag;
+  /* covers only the empty top inset (sidebar/main content starts below --titlebar-h),
+     so it never sits over interactive controls; the OS draws the macOS traffic lights
+     above the webview, so those stay clickable. */
+  z-index: 20;
+}
+
+/* Interactive controls must never act as a drag handle, otherwise clicks get
+   swallowed by the OS window move. Anything the user clicks/types is no-drag. */
+.app-shell a,
+.app-shell button,
+.app-shell input,
+.app-shell select,
+.app-shell textarea,
+.app-shell .nav,
+.app-shell .pill-btn,
+.app-shell .cb,
+.app-shell .toggle,
+.app-shell .seg,
+.app-shell .segsel,
+.app-shell .choice,
+.app-shell .prev,
+.app-shell .fix,
+.app-shell .brestore,
+.app-shell .crumb,
+.app-shell .scrim,
+.app-shell .dialog {
+  -webkit-app-region: no-drag;
+  app-region: no-drag;
+}
+
+/* Sidebar reserves a real titlebar inset so the traffic lights never overlap
+   the brand mark/hit area. */
+.app-shell .sidebar {
+  padding-top: var(--titlebar-h);
+  height: 100vh;
+}
+
+.app-shell .main {
+  flex: 1;
+  overflow-y: auto;
+  min-width: 0;
+}
+
+/* Content the user may legitimately want to select/copy: file paths, diff text,
+   evidence chips, mono code. Re-enable selection (and clicks) for these. */
+.app-shell .diffblock .txt,
+.app-shell .diffblock .file,
+.app-shell .resultblock .txt,
+.app-shell .evid,
+.app-shell .chip,
+.app-shell .rule,
+.app-shell .binrow .bn small,
+.app-shell .skrow .skn,
+.app-shell code,
+.app-shell .mono {
+  user-select: text;
+  -webkit-user-select: text;
+  -webkit-app-region: no-drag;
+  app-region: no-drag;
+}
+
+/* Loading / empty helpers */
+.spinner {
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  border: 2px solid var(--line-2);
+  border-top-color: var(--mint-deep);
+  animation: spin 0.9s linear infinite;
+  display: inline-block;
+}
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.center-fill {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 16px;
+  color: var(--muted);
+  height: 100%;
+}
+
+/* Make interactive elements actually look clickable in the running app */
+.app-shell .nav,
+.app-shell .pill-btn,
+.app-shell .cb,
+.app-shell .toggle,
+.app-shell .seg b,
+.app-shell .segsel b,
+.app-shell .fix,
+.app-shell .prev,
+.app-shell .brestore,
+.app-shell .choice {
+  cursor: pointer;
+}
+
+.app-shell .pill-btn:active {
+  transform: translateY(1px);
+}
+
+.app-shell .pill-btn[disabled] {
+  opacity: 0.5;
+  pointer-events: none;
+}
+
+/* toast */
+.toast {
+  position: fixed;
+  bottom: 28px;
+  left: 50%;
+  transform: translateX(-50%);
+  background: var(--text);
+  color: #fff;
+  font-size: 0.9rem;
+  font-weight: 500;
+  padding: 12px 22px;
+  border-radius: var(--pill);
+  box-shadow: var(--sh-float);
+  z-index: 50;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
