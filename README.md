@@ -35,3 +35,19 @@ Kempt 是给 Codex、Claude Code 等 AI coding agent 重度用户的本地桌面
 2026-06：定位收敛为 **Kempt / agent 债**，从"本地 Cleaner"转向"让黑盒 Agent 显形、给出有观点的 Agent 债报告"。
 
 - [产品定位](docs/positioning.md)
+
+## 开发与运行
+
+全栈 TypeScript,无登录、本地完成。架构:`src/core` 引擎(扫描器只读 / 分析器五维 / 清理器可逆 / 埋点 MAC 哈希)· `src/server` Express API(只绑 `127.0.0.1`、输入校验)· `src/web` React/Vite 前端 · `electron` 桌面外壳。
+
+```bash
+npm install
+npm run dev          # 开发:Vite UI(:5174)+ Express API(:8787)
+npm test             # 31 个 vitest(引擎 / HTTP / 会话令牌门 / 前端组件)
+npm run electron:dev # 桌面:构建 + 在 Electron 窗口里跑(macOS 红绿灯无边框)
+npm run dist:mac     # 打包成 Kempt.app / .dmg(输出到 release/)
+```
+
+**安全铁律**:默认只读、清理一律进回收站可还原(绝不硬删)、绝不读密钥/不跟符号链接;桌面 API 每次启动用会话令牌鉴权 + 防 DNS rebinding;埋点 opt-in、公开 skill 真名/自定义 hash、绝不上传任何内容。
+
+**质量门**:代码经 **CodeX(严苛审查)↔ Claude Code(对抗复核 + 修复)** 的 Dynamic Workflow 反复校验——全栈一轮、桌面层一轮,共修复 22 个真实缺陷,tsc / 31 测试 / 桌面构建全绿。

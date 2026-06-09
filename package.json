@@ -53,6 +53,7 @@
   "build": {
     "appId": "org.kempt.app",
     "productName": "Kempt",
+    "asar": false,
     "directories": {
       "output": "release"
     },
@@ -68,7 +69,7 @@
         "dmg",
         "zip"
       ],
-      "icon": "electron/icon.png"
+      "identity": null
     }
   }
 }
