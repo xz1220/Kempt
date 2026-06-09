@@ -57,6 +57,14 @@ function validateSettingsPatch(body: unknown): Partial<Settings> {
   return patch;
 }
 
+function resolveDefaultDist(): string {
+  try {
+    return path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../dist");
+  } catch {
+    return path.resolve(process.cwd(), "dist");
+  }
+}
+
 export function createApp(overrides?: EnvOverrides): { app: express.Express; engine: Engine } {
   const engine = new Engine(overrides);
   const app = express();
@@ -136,9 +144,12 @@ export function createApp(overrides?: EnvOverrides): { app: express.Express; eng
 
   app.use("/api", r);
 
-  // serve built frontend (prod) with SPA fallback; in dev Vite serves the UI
-  const here = path.dirname(fileURLToPath(import.meta.url));
-  const dist = path.resolve(here, "../../dist");
+  // serve built frontend (prod / desktop) with SPA fallback; in dev Vite serves the UI.
+  // KEMPT_STATIC_DIR lets the Electron shell point at the packaged dist regardless of
+  // where the bundled server file lives.
+  const dist = process.env.KEMPT_STATIC_DIR
+    ? path.resolve(process.env.KEMPT_STATIC_DIR)
+    : resolveDefaultDist();
   if (fs.existsSync(dist)) {
     app.use(express.static(dist));
     app.get(/^(?!\/api).*/, (_req, res) => res.sendFile(path.join(dist, "index.html")));
