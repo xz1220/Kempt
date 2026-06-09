@@ -1,0 +1,103 @@
+/* App shell overrides on top of the extracted design-system.css.
+   The design system was authored as a 1140px "window"; here we run it full-viewport. */
+
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+}
+
+body {
+  background: var(--canvas);
+  /* design-system body keeps the gradient board bg; flatten it for the running app */
+  background-image: none;
+}
+
+.app-shell {
+  display: flex;
+  height: 100vh;
+  overflow: hidden;
+  background: var(--bg);
+}
+
+/* Sidebar is reused as-is from the design system; drop the mock window's top inset. */
+.app-shell .sidebar {
+  padding-top: 28px;
+  height: 100vh;
+}
+
+.app-shell .main {
+  flex: 1;
+  overflow-y: auto;
+  min-width: 0;
+}
+
+/* Loading / empty helpers */
+.spinner {
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  border: 2px solid var(--line-2);
+  border-top-color: var(--mint-deep);
+  animation: spin 0.9s linear infinite;
+  display: inline-block;
+}
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.center-fill {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 16px;
+  color: var(--muted);
+  height: 100%;
+}
+
+/* Make interactive elements actually look clickable in the running app */
+.app-shell .nav,
+.app-shell .pill-btn,
+.app-shell .cb,
+.app-shell .toggle,
+.app-shell .seg b,
+.app-shell .segsel b,
+.app-shell .fix,
+.app-shell .prev,
+.app-shell .brestore,
+.app-shell .choice {
+  cursor: pointer;
+}
+
+.app-shell .pill-btn:active {
+  transform: translateY(1px);
+}
+
+.app-shell .pill-btn[disabled] {
+  opacity: 0.5;
+  pointer-events: none;
+}
+
+/* toast */
+.toast {
+  position: fixed;
+  bottom: 28px;
+  left: 50%;
+  transform: translateX(-50%);
+  background: var(--text);
+  color: #fff;
+  font-size: 0.9rem;
+  font-weight: 500;
+  padding: 12px 22px;
+  border-radius: var(--pill);
+  box-shadow: var(--sh-float);
+  z-index: 50;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
