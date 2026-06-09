@@ -20,7 +20,8 @@
     "start": "tsx src/server/index.ts",
     "electron": "electron electron/main.cjs",
     "electron:dev": "npm run build:desktop && electron electron/main.cjs",
-    "dist:mac": "npm run build:desktop && electron-builder --mac",
+    "dist:mac": "npm run build:desktop && CSC_IDENTITY_AUTO_DISCOVERY=false electron-builder --mac",
+    "dist:mac:signed": "npm run build:desktop && electron-builder --mac -c.mac.notarize=true",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "test:watch": "vitest",
@@ -69,7 +70,12 @@
         "dmg",
         "zip"
       ],
-      "identity": null
+      "icon": "electron/icon.png",
+      "hardenedRuntime": true,
+      "gatekeeperAssess": false,
+      "entitlements": "electron/entitlements.mac.plist",
+      "entitlementsInherit": "electron/entitlements.mac.plist",
+      "notarize": false
     }
   }
 }
