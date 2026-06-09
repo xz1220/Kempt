@@ -113,28 +113,45 @@ export function App() {
     }
   }, [flash]);
 
-  const openClean = useCallback(async () => {
-    if (!report) {
-      setView("home");
-      return;
-    }
-    try {
-      const p = await api.cleanPlan(report.id);
-      setPlan(p);
-      setSelectedItems(new Set(p.items.filter((i) => i.defaultSelected).map((i) => i.id)));
-      setView("clean");
-    } catch (e) {
-      flash("生成清理计划失败:" + (e as Error).message);
-    }
-  }, [report, flash]);
+  const openClean = useCallback(
+    async (fromDetail = false) => {
+      if (!report) {
+        setView("home");
+        return;
+      }
+      try {
+        const p = await api.cleanPlan(report.id);
+        setPlan(p);
+        // When the user came from the detail view, honor their per-finding keep/clean
+        // choices: a plan item is pre-selected iff it carries a finding the user marked
+        // for cleaning (plus the always-safe defaults). Otherwise fall back to the
+        // plan's own defaultSelected (safe items checked, manual items unchecked).
+        setSelectedItems(
+          new Set(
+            p.items
+              .filter((i) =>
+                fromDetail
+                  ? i.defaultSelected || i.findingIds.some((id) => selectedFindings.has(id))
+                  : i.defaultSelected,
+              )
+              .map((i) => i.id),
+          ),
+        );
+        setView("clean");
+      } catch (e) {
+        flash("生成清理计划失败:" + (e as Error).message);
+      }
+    },
+    [report, selectedFindings, flash],
+  );
 
   const applyClean = useCallback(
-    async (mode: "clean" | "archive") => {
+    async () => {
       if (!report || !plan) return;
       setBusy(true);
       try {
         const ids = [...selectedItems];
-        const result = await api.applyClean(report.id, ids, mode);
+        const result = await api.applyClean(report.id, ids);
         setCleanResult(result);
         // Cleaned-skill telemetry is recorded once, server-side in Engine.applyClean.
         // Do NOT re-send it here or opt-in telemetry double-counts cleaned events.
@@ -250,6 +267,7 @@ export function App() {
             projectCount={projectCount}
             onScan={startScan}
             onViewReport={() => setView("report")}
+            onViewChecks={() => setView("privacy")}
           />
         )}
         {view === "scanning" && progress && <Scanning progress={progress} />}
@@ -263,7 +281,7 @@ export function App() {
           <Report
             report={report}
             onRescan={startScan}
-            onClean={openClean}
+            onClean={() => openClean()}
             onDimension={(d) => {
               setDetailDim(d);
               // pre-select safe/high-confidence findings for this dimension
@@ -292,7 +310,7 @@ export function App() {
               })
             }
             onBack={() => setView("report")}
-            onApply={openClean}
+            onApply={() => openClean(true)}
           />
         )}
         {view === "clean" && plan && (

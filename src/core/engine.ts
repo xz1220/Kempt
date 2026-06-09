@@ -3,8 +3,9 @@ import type { KemptEnv } from "./env.js";
 import { resolveEnv, type EnvOverrides } from "./env.js";
 import { Store } from "./store.js";
 import { Telemetry } from "./telemetry.js";
-import { scan, quickDetect } from "./scanner.js";
+import { scan, quickDetect, type RawScan } from "./scanner.js";
 import { analyze, type CleanAction } from "./analyzer.js";
+import type { Agent } from "./types.js";
 import { applyPlan } from "./cleaner.js";
 import type {
   ScanProgress,
@@ -31,6 +32,23 @@ const STEP_DEFS = [
 ];
 
 const delay = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
+
+/**
+ * Drop everything belonging to a disabled runtime so the Settings runtime toggles
+ * actually change scan/clean behavior. Directives have no agent tag, so they're kept
+ * (conflict detection spans both agents' shared config); everything else is per-agent.
+ */
+function filterScanByRuntime(raw: RawScan, enabled: Set<Agent>): RawScan {
+  const keep = <T extends { agent: Agent }>(items: T[]) => items.filter((i) => enabled.has(i.agent));
+  return {
+    ...raw,
+    skills: keep(raw.skills),
+    memories: keep(raw.memories),
+    sessions: keep(raw.sessions),
+    junk: keep(raw.junk),
+    runtimes: raw.runtimes.filter((r) => enabled.has(r.agent)),
+  };
+}
 
 /** High-level orchestrator the HTTP server delegates to. Holds no secrets in memory. */
 export class Engine {
@@ -82,7 +100,13 @@ export class Engine {
     };
     try {
       // Real read-only scan (fast); the steps below animate it with real counts.
-      const raw = scan(this.env);
+      // Honor the user's enabled-runtime setting so a disabled agent (e.g. Codex
+      // toggled off in Settings) is genuinely excluded from findings & cleanup,
+      // instead of the toggle being cosmetic.
+      const enabled = new Set(
+        this.store.getSettings().runtimes.filter((r) => r.enabled).map((r) => r.agent),
+      );
+      const raw = filterScanByRuntime(scan(this.env), enabled);
       const metas: Record<string, string> = {
         memory: `${raw.memories.length} 条`,
         tools: `${raw.skills.length} 项`,
@@ -134,7 +158,7 @@ export class Engine {
     return cached?.plan ?? null;
   }
 
-  applyClean(reportId: string, itemIds: string[], _mode: "clean" | "archive"): CleanResult {
+  applyClean(reportId: string, itemIds: string[]): CleanResult {
     const cached = this.store.getPlan<CachedPlan>(reportId);
     if (!cached) throw new Error("clean plan not found (rescan first)");
     const before = this.store.getReport(reportId);
@@ -152,8 +176,10 @@ export class Engine {
       if (cleanedSkills.length) this.telemetry.record(cleanedSkills, true);
     }
 
-    // re-scan to compute the new health score and refresh the report
-    const raw = scan(this.env);
+    // re-scan to compute the new health score and refresh the report (same
+    // enabled-runtime filter as the original scan, so the post-clean report is consistent).
+    const enabled = new Set(settings.runtimes.filter((r) => r.enabled).map((r) => r.agent));
+    const raw = filterScanByRuntime(scan(this.env), enabled);
     const fresh = analyze(raw, this.env, this.telemetry);
     this.store.saveReport(fresh.report);
     this.store.savePlan(fresh.report.id, { plan: fresh.plan, actions: fresh.actions } satisfies CachedPlan);

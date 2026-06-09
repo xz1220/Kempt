@@ -1,6 +1,12 @@
 /* App shell overrides on top of the extracted design-system.css.
    The design system was authored as a 1140px "window"; here we run it full-viewport. */
 
+:root {
+  /* macOS hidden-inset titlebar reserve: traffic lights sit at {x:18,y:18},
+     so reserve their top (18) + control height (~14) + a gutter for the brand. */
+  --titlebar-h: 58px;
+}
+
 html,
 body,
 #root {
@@ -19,11 +25,62 @@ body {
   height: 100vh;
   overflow: hidden;
   background: var(--bg);
+  /* Treat the whole shell as app chrome — not a selectable webpage. Content
+     regions that users may need to copy opt back in below. */
+  user-select: none;
+  -webkit-user-select: none;
 }
 
-/* Sidebar is reused as-is from the design system; drop the mock window's top inset. */
+/* Frameless (hidden-inset) window has no OS titlebar, so give the user a real
+   strip to drag the window. The top band of the sidebar and main column is the
+   draggable titlebar region; interactive controls opt out via no-drag below. */
+.app-shell .sidebar,
+.app-shell .main {
+  position: relative;
+}
+.app-shell .sidebar::before,
+.app-shell .main::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: var(--titlebar-h);
+  -webkit-app-region: drag;
+  app-region: drag;
+  /* sits behind content so only the empty inset strip is grabbed for dragging */
+  z-index: 0;
+  pointer-events: none;
+}
+
+/* Interactive controls must never act as a drag handle, otherwise clicks get
+   swallowed by the OS window move. Anything the user clicks/types is no-drag. */
+.app-shell a,
+.app-shell button,
+.app-shell input,
+.app-shell select,
+.app-shell textarea,
+.app-shell .nav,
+.app-shell .pill-btn,
+.app-shell .cb,
+.app-shell .toggle,
+.app-shell .seg,
+.app-shell .segsel,
+.app-shell .choice,
+.app-shell .prev,
+.app-shell .fix,
+.app-shell .brestore,
+.app-shell .crumb,
+.app-shell .scrim,
+.app-shell .dialog {
+  -webkit-app-region: no-drag;
+  app-region: no-drag;
+}
+
+/* Sidebar reserves a real titlebar inset so the traffic lights never overlap
+   the brand mark/hit area. */
 .app-shell .sidebar {
-  padding-top: 28px;
+  padding-top: var(--titlebar-h);
   height: 100vh;
 }
 
@@ -31,6 +88,24 @@ body {
   flex: 1;
   overflow-y: auto;
   min-width: 0;
+}
+
+/* Content the user may legitimately want to select/copy: file paths, diff text,
+   evidence chips, mono code. Re-enable selection (and clicks) for these. */
+.app-shell .diffblock .txt,
+.app-shell .diffblock .file,
+.app-shell .resultblock .txt,
+.app-shell .evid,
+.app-shell .chip,
+.app-shell .rule,
+.app-shell .binrow .bn small,
+.app-shell .skrow .skn,
+.app-shell code,
+.app-shell .mono {
+  user-select: text;
+  -webkit-user-select: text;
+  -webkit-app-region: no-drag;
+  app-region: no-drag;
 }
 
 /* Loading / empty helpers */

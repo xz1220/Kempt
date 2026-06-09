@@ -92,3 +92,48 @@ describe("HTTP API", () => {
     expect(res.headers["x-powered-by"]).toBeUndefined();
   });
 });
+
+describe("desktop session-token gate", () => {
+  const TOKEN = "a".repeat(64);
+  let guarded: Express;
+  beforeEach(() => {
+    guarded = createApp(fx.env, { sessionToken: TOKEN }).app;
+  });
+
+  it("rejects /api calls with no token", async () => {
+    await request(guarded).get("/api/bootstrap").expect(401);
+  });
+
+  it("rejects /api calls with a wrong token", async () => {
+    await request(guarded).get("/api/bootstrap").set("X-Kempt-Session", "b".repeat(64)).expect(401);
+  });
+
+  it("allows /api calls carrying the correct token", async () => {
+    const res = await request(guarded).get("/api/bootstrap").set("X-Kempt-Session", TOKEN).expect(200);
+    expect(res.body.runtimes).toHaveLength(2);
+  });
+
+  it("rejects a cross-site Origin even with the right token", async () => {
+    await request(guarded)
+      .get("/api/bootstrap")
+      .set("X-Kempt-Session", TOKEN)
+      .set("Origin", "https://evil.example.com")
+      .expect(403);
+  });
+
+  it("rejects a non-loopback Host (DNS-rebinding defense)", async () => {
+    await request(guarded)
+      .get("/api/bootstrap")
+      .set("X-Kempt-Session", TOKEN)
+      .set("Host", "attacker.example.com")
+      .expect(403);
+  });
+
+  it("does not gate the static frontend behind the token", async () => {
+    // The HTML/JS shell must load unauthenticated; only /api requires the token.
+    // (200 when the SPA is built, 404 when not — but never 401/403.)
+    const res = await request(guarded).get("/");
+    expect(res.status).not.toBe(401);
+    expect(res.status).not.toBe(403);
+  });
+});

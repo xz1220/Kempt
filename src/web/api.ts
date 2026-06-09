@@ -51,10 +51,10 @@ export const api = {
   report: (id: string) => req<ScanReport>(`/report/${encodeURIComponent(id)}`),
 
   cleanPlan: (reportId: string) => req<CleanPlan>(`/clean/plan/${encodeURIComponent(reportId)}`),
-  applyClean: (reportId: string, itemIds: string[], mode: "clean" | "archive" = "clean") =>
+  applyClean: (reportId: string, itemIds: string[]) =>
     req<CleanResult>("/clean/apply", {
       method: "POST",
-      body: JSON.stringify({ reportId, itemIds, mode }),
+      body: JSON.stringify({ reportId, itemIds }),
     }),
 
   recycle: () => req<RecycleEntry[]>("/recycle"),

@@ -1,4 +1,5 @@
 import express, { type Request, type Response, type NextFunction } from "express";
+import crypto from "node:crypto";
 import path from "node:path";
 import fs from "node:fs";
 import { fileURLToPath } from "node:url";
@@ -65,8 +66,43 @@ function resolveDefaultDist(): string {
   }
 }
 
-export function createApp(overrides?: EnvOverrides): { app: express.Express; engine: Engine } {
+/** Desktop-shell options. The Electron main process mints a per-launch session token. */
+export interface AppOptions {
+  /** When set, every /api request must carry it (header or cookie) and Host/Origin
+   *  must be a loopback value. Omitted in dev/test, where the server is not exposed. */
+  sessionToken?: string;
+}
+
+/** A Host header is only acceptable if it names loopback (optionally with a port). */
+function isLoopbackHost(host: string | undefined): boolean {
+  if (!host) return false;
+  const name = host.replace(/:\d+$/, "").replace(/^\[|\]$/g, "").toLowerCase();
+  return name === "127.0.0.1" || name === "localhost" || name === "::1";
+}
+
+/** An Origin header (when present) must point at a loopback origin. Same-origin
+ *  fetches from our own page omit Origin; cross-site pages send their real origin. */
+function isLoopbackOrigin(origin: string | undefined): boolean {
+  if (!origin) return true; // absent Origin = same-origin / non-CORS request
+  try {
+    const u = new URL(origin);
+    return isLoopbackHost(u.host);
+  } catch {
+    return false;
+  }
+}
+
+// Constant-time-ish token compare that never throws on length mismatch.
+function tokenMatches(expected: string, got: unknown): boolean {
+  if (typeof got !== "string" || got.length !== expected.length) return false;
+  const a = Buffer.from(expected);
+  const b = Buffer.from(got);
+  return a.length === b.length && crypto.timingSafeEqual(a, b);
+}
+
+export function createApp(overrides?: EnvOverrides, options?: AppOptions): { app: express.Express; engine: Engine } {
   const engine = new Engine(overrides);
+  const sessionToken = options?.sessionToken;
   const app = express();
   app.disable("x-powered-by");
   app.use(express.json({ limit: "128kb" }));
@@ -80,6 +116,25 @@ export function createApp(overrides?: EnvOverrides): { app: express.Express; eng
   });
 
   const r = express.Router();
+
+  // Desktop authorization gate: when a per-launch token is configured (Electron shell),
+  // every /api call must present it and originate from a loopback Host/Origin. This
+  // stops other local processes, a DNS-rebinding page that guessed the random port, or
+  // a compromised cross-origin page from driving state-changing endpoints. In dev/test
+  // (no token) the gate is inert so existing flows are unchanged.
+  if (sessionToken) {
+    r.use((req: Request, res: Response, next: NextFunction) => {
+      if (!isLoopbackHost(req.headers.host) || !isLoopbackOrigin(req.headers.origin as string | undefined)) {
+        res.status(403).json({ error: "forbidden" });
+        return;
+      }
+      if (!tokenMatches(sessionToken, req.headers["x-kempt-session"])) {
+        res.status(401).json({ error: "unauthorized" });
+        return;
+      }
+      next();
+    });
+  }
 
   r.get("/bootstrap", asyncRoute((_req, res) => res.json(engine.bootstrap())));
 
@@ -110,8 +165,8 @@ export function createApp(overrides?: EnvOverrides): { app: express.Express; eng
     const reportId = reqId(body.reportId);
     if (!Array.isArray(body.itemIds) || body.itemIds.length > 64) throw new HttpError(400, "invalid itemIds");
     const itemIds = body.itemIds.map((x) => reqId(x));
-    const mode = body.mode === "archive" ? "archive" : "clean";
-    res.json(engine.applyClean(reportId, itemIds, mode));
+    // Every clean is reversible (move-to-recycle); there is no separate archive mode.
+    res.json(engine.applyClean(reportId, itemIds));
   }));
 
   r.get("/recycle", asyncRoute((_req, res) => res.json(engine.listRecycle())));

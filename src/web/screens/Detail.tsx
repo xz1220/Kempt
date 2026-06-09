@@ -1,4 +1,3 @@
-import { useState } from "react";
 import { Button } from "../components/ui";
 import { Icon } from "../components/Icon";
 import { FindingRow, SkillRow, iconFor } from "../components/blocks";
@@ -129,13 +128,15 @@ function ConflictList({ findings }: { findings: Finding[] }) {
 }
 
 function ConflictPanel({ f }: { f: Finding }) {
-  const [choice, setChoice] = useState<"left" | "right" | "both">("left");
   const c = f.conflict;
   if (!c) {
     return (
       <FindingRow f={f} selected={false} onToggle={() => {}} />
     );
   }
+  // Conflict resolution can't yet be persisted or applied (no clean-plan item,
+  // no apply bar for this dimension). Show the two opposing rules read-only and
+  // suggest the manual resolution instead of offering dead, non-persisted choices.
   return (
     <div className="conflict">
       <div className="ch">{c.title}</div>
@@ -159,16 +160,9 @@ function ConflictPanel({ f }: { f: Finding }) {
           <div className="rule">{c.right.rule}</div>
         </div>
       </div>
-      <div className="choices">
-        <div className={`choice${choice === "left" ? " on" : ""}`} onClick={() => setChoice("left")}>
-          <span className="radio" />以 {c.left.source} 为准
-        </div>
-        <div className={`choice${choice === "right" ? " on" : ""}`} onClick={() => setChoice("right")}>
-          <span className="radio" />以 {c.right.source} 为准
-        </div>
-        <div className={`choice${choice === "both" ? " on" : ""}`} onClick={() => setChoice("both")}>
-          <span className="radio" />都留,运行时再问我
-        </div>
+      <div className="csub" style={{ marginTop: 18, marginBottom: 0, display: "flex", alignItems: "center", gap: 8 }}>
+        <Icon name="conflict" size={14} />
+        {f.suggestion ?? "两条规则在打架。请到对应来源文件里手动留一条 —— Kempt 暂不自动改写指令冲突。"}
       </div>
     </div>
   );

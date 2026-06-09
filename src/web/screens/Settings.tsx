@@ -41,10 +41,11 @@ export function Settings({
 
       <div className="setsec">
         <div className="sl">扫描</div>
-        <SettingRow icon="clock" title="定时自动体检" sub="后台静默扫描,有新债才提醒">
+        <SettingRow icon="clock" title="定时自动体检" sub="后台静默扫描,有新债才提醒(即将推出)">
+          <span className="soon">即将推出</span>
           <Segmented
-            value={settings.schedule}
-            onChange={(v) => onChange({ schedule: v as SettingsT["schedule"] })}
+            disabled
+            value="manual"
             options={[
               { label: "手动", value: "manual" },
               { label: "每天", value: "daily" },
@@ -52,10 +53,11 @@ export function Settings({
             ]}
           />
         </SettingRow>
-        <SettingRow icon="scope" title="扫描范围" sub="全机所有项目 + 全局配置">
+        <SettingRow icon="scope" title="扫描范围" sub="目前固定扫描全机所有项目 + 全局配置(选定范围即将推出)">
+          <span className="soon">即将推出</span>
           <Segmented
-            value={settings.scope}
-            onChange={(v) => onChange({ scope: v as SettingsT["scope"] })}
+            disabled
+            value="all"
             options={[
               { label: "全机", value: "all" },
               { label: "选定", value: "selected" },

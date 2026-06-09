@@ -8,12 +8,14 @@ export function Home({
   projectCount,
   onScan,
   onViewReport,
+  onViewChecks,
 }: {
   report: ScanReport | null;
   runtimes: RuntimeInfo[];
   projectCount: number;
   onScan: () => void;
   onViewReport: () => void;
+  onViewChecks: () => void;
 }) {
   const detected = runtimes.filter((r) => r.detected);
   if (!report) {
@@ -33,7 +35,9 @@ export function Home({
             <Button variant="dark" arrow onClick={onScan}>
               立即扫描
             </Button>
-            <Button variant="glass">看检测哪些项</Button>
+            <Button variant="glass" onClick={onViewChecks}>
+              看检测哪些项
+            </Button>
           </div>
           <div className="reassure" style={{ marginTop: 40 }}>
             <span>

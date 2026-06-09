@@ -41,7 +41,9 @@ export function Button({
       disabled={disabled}
     >
       {children}
-      {arrow && <span className="ar">↗</span>}
+      {/* Forward chevron = "proceed in this in-app workflow". An external-link glyph
+          (↗) is reserved for targets actually opened outside the app. */}
+      {arrow && <span className="ar">→</span>}
     </button>
   );
 }
@@ -82,20 +84,23 @@ export function Segmented({
   options,
   value,
   onChange,
+  disabled,
 }: {
   options: { label: string; value: string }[];
   value: string;
   onChange?: (v: string) => void;
+  disabled?: boolean;
 }) {
   return (
-    <div className="segsel" role="tablist">
+    <div className={`segsel${disabled ? " disabled" : ""}`} role="tablist" aria-disabled={disabled}>
       {options.map((o) => (
         <b
           key={o.value}
           role="tab"
           aria-selected={o.value === value}
+          aria-disabled={disabled}
           className={o.value === value ? "on" : ""}
-          onClick={() => onChange?.(o.value)}
+          onClick={() => !disabled && onChange?.(o.value)}
         >
           {o.label}
         </b>

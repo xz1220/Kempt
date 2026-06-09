@@ -15,7 +15,9 @@ describe("web components", () => {
     const btn = screen.getByRole("button", { name: /立即扫描/ });
     expect(btn.className).toContain("pill-btn");
     expect(btn.className).toContain("dark");
-    expect(btn.textContent).toContain("↗");
+    // Internal workflow affordance is a forward chevron, never the external-link glyph.
+    expect(btn.textContent).toContain("→");
+    expect(btn.textContent).not.toContain("↗");
     fireEvent.click(btn);
     expect(clicked).toBe(true);
   });

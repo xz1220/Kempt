@@ -106,7 +106,7 @@ describe("clean → recycle → restore (reversible)", () => {
     const oneSession = scan(fx.env).sessions[0]?.path;
     expect(oneSession && fs.existsSync(oneSession)).toBe(true);
 
-    const result = engine.applyClean(report.id, safeIds, "clean");
+    const result = engine.applyClean(report.id, safeIds);
     expect(result.itemsCleaned).toBeGreaterThan(0);
     expect(result.recycleEntryIds.length).toBeGreaterThan(0);
     expect(result.healthAfter).toBeGreaterThanOrEqual(result.healthBefore);
@@ -128,7 +128,7 @@ describe("clean → recycle → restore (reversible)", () => {
     const plan = engine.getCleanPlan(report.id)!;
     const cacheItem = plan.items.find((i) => i.id === "ci-cache");
     expect(cacheItem).toBeDefined();
-    engine.applyClean(report.id, ["ci-cache"], "clean");
+    engine.applyClean(report.id, ["ci-cache"]);
     // backups still exist on disk under the recycle dir
     const recDir = path.join(fx.env.dataDir, "recycle");
     const before = fs.readdirSync(recDir).length;

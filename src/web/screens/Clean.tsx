@@ -13,7 +13,7 @@ export function CleanReview({
   plan: CleanPlan;
   selected: Set<string>;
   onToggle: (id: string, next: boolean) => void;
-  onApply: (mode: "clean" | "archive") => void;
+  onApply: () => void;
   onPreview: (item: CleanItem) => void;
   busy?: boolean;
 }) {
@@ -91,10 +91,7 @@ export function CleanReview({
           已选 <b>{selectedItems.length} 项</b> · 预计回收 <b>{fmtBytes(reclaim)}</b> · 可还原
         </div>
         <div className="r">
-          <Button variant="glass" onClick={() => onApply("archive")} disabled={busy || selectedItems.length === 0}>
-            仅归档
-          </Button>
-          <Button variant="dark" arrow onClick={() => onApply("clean")} disabled={busy || selectedItems.length === 0}>
+          <Button variant="dark" arrow onClick={onApply} disabled={busy || selectedItems.length === 0}>
             {busy ? "清理中…" : "清理选中项"}
           </Button>
         </div>
