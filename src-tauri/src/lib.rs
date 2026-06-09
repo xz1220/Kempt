@@ -46,8 +46,9 @@ pub fn run() {
                         }
                     };
                     let port = listener.local_addr().map(|a| a.port()).unwrap_or(0);
-                    let router = server::build_router(engine, tok.clone());
-                    let url = format!("http://127.0.0.1:{port}/?t={tok}");
+                    let origin = format!("http://127.0.0.1:{port}");
+                    let router = server::build_router(engine, tok.clone(), origin.clone());
+                    let url = format!("{origin}/?t={tok}");
 
                     // Create the window on the main thread once we know the URL.
                     let h2 = handle.clone();

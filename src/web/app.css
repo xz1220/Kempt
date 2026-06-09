@@ -53,6 +53,26 @@ body {
   pointer-events: none;
 }
 
+/* Real DOM drag strip. Tauri/WKWebView does not honor -webkit-app-region CSS on
+   pseudo-elements, so it needs an actual element marked data-tauri-drag-region to
+   move the frameless macOS overlay-titlebar window. The same element stays harmless
+   under Electron via app-region: drag. It spans only the top inset, so the macOS
+   traffic-light controls (drawn above the webview) and all app controls below the
+   inset remain clickable. */
+.app-shell .titlebar-drag {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: var(--titlebar-h);
+  -webkit-app-region: drag;
+  app-region: drag;
+  /* covers only the empty top inset (sidebar/main content starts below --titlebar-h),
+     so it never sits over interactive controls; the OS draws the macOS traffic lights
+     above the webview, so those stay clickable. */
+  z-index: 20;
+}
+
 /* Interactive controls must never act as a drag handle, otherwise clicks get
    swallowed by the OS window move. Anything the user clicks/types is no-drag. */
 .app-shell a,

@@ -43,6 +43,9 @@ pub struct AppState {
     pub engine: Engine,
     pub token: String,
     pub index_html: String,
+    /// Exact expected loopback origin of this server, e.g. "http://127.0.0.1:54321".
+    /// An Origin header (when present) must equal this exactly (scheme + host + port).
+    pub origin: String,
 }
 
 fn valid_id(id: &str) -> bool {
@@ -71,10 +74,33 @@ fn host_is_loopback(headers: &HeaderMap) -> bool {
     }
 }
 
-fn origin_ok(headers: &HeaderMap) -> bool {
+/// Parse an origin string into a normalized "scheme://host:port" form, or None if
+/// it is malformed or not a bare origin (it must have no path/query/fragment, and an
+/// explicit host). This is a real parse — not a `starts_with` prefix check — so values
+/// like `http://127.0.0.1.evil` or `http://127.0.0.1:9999` cannot masquerade as ours.
+fn normalize_origin(raw: &str) -> Option<String> {
+    let uri: Uri = raw.parse().ok()?;
+    let scheme = uri.scheme_str()?;
+    let authority = uri.authority()?;
+    // A genuine Origin carries only scheme + authority; reject anything with a path.
+    if !matches!(uri.path(), "" | "/") || uri.query().is_some() {
+        return None;
+    }
+    if authority.host().is_empty() {
+        return None;
+    }
+    Some(format!("{}://{}", scheme.to_ascii_lowercase(), authority.as_str().to_ascii_lowercase()))
+}
+
+/// An Origin header, when present, must equal this server's exact loopback origin
+/// (scheme + host + port). Absent Origin = same-origin / non-CORS request, allowed.
+fn origin_ok(headers: &HeaderMap, expected: &str) -> bool {
     match headers.get(header::ORIGIN).and_then(|v| v.to_str().ok()) {
         None => true,
-        Some(o) => o.starts_with("http://127.0.0.1") || o.starts_with("http://localhost"),
+        Some(o) => match (normalize_origin(o), normalize_origin(expected)) {
+            (Some(got), Some(want)) => got == want,
+            _ => false,
+        },
     }
 }
 
@@ -95,7 +121,7 @@ async fn api_guard(State(s): State<AppState>, req: Request<Body>, next: Next) ->
     if !host_is_loopback(req.headers()) {
         return security_headers(err(StatusCode::FORBIDDEN, "bad host"));
     }
-    if !origin_ok(req.headers()) {
+    if !origin_ok(req.headers(), &s.origin) {
         return security_headers(err(StatusCode::FORBIDDEN, "bad origin"));
     }
     let hdr = req
@@ -301,13 +327,13 @@ async fn static_handler(uri: Uri) -> Response {
     }
 }
 
-pub fn build_router(engine: Engine, token: String) -> Router {
+pub fn build_router(engine: Engine, token: String, origin: String) -> Router {
     let index_html = DIST
         .get_file("index.html")
         .and_then(|f| f.contents_utf8())
         .unwrap_or("")
         .to_string();
-    let state = AppState { engine, token, index_html };
+    let state = AppState { engine, token, index_html, origin };
 
     let api = Router::new()
         .route("/bootstrap", get(bootstrap))

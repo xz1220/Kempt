@@ -157,10 +157,43 @@ impl Store {
         if !valid_id(id) {
             return Err("invalid recycle id".into());
         }
-        let entry_dir = self.recycle_dir.join(id);
-        if !is_within(&self.recycle_dir, &entry_dir) {
-            return Err("invalid recycle id".into());
+        // Derive a per-apply UNIQUE entry id so a double-submit or stale apply for the
+        // same report/action can never reuse a previous record's recycle directory.
+        // The suffix is hex (charset stays valid_id-safe) and the entry id is also the
+        // RecycleRecord id, so restore/empty/sweep still locate the dir as recycle_dir/<id>.
+        let mut entry_id = String::new();
+        let mut entry_dir = PathBuf::new();
+        for attempt in 0..8 {
+            let suffix: [u8; 6] = rand::random();
+            let candidate = format!("{}-{}-{}", id, now_ms() as u64, hex::encode(suffix));
+            let candidate = if candidate.len() > 80 {
+                // Keep within valid_id's 80-char cap while preserving the unique tail.
+                candidate[candidate.len() - 80..].trim_start_matches('-').to_string()
+            } else {
+                candidate
+            };
+            if !valid_id(&candidate) {
+                continue;
+            }
+            let dir = self.recycle_dir.join(&candidate);
+            if !is_within(&self.recycle_dir, &dir) {
+                return Err("invalid recycle id".into());
+            }
+            // Must NOT collide with any existing recycle dir from a previous record.
+            if exists(&dir) {
+                if attempt == 7 {
+                    return Err("could not allocate a unique recycle entry".into());
+                }
+                continue;
+            }
+            entry_id = candidate;
+            entry_dir = dir;
+            break;
         }
+        if entry_id.is_empty() {
+            return Err("could not allocate a unique recycle entry".into());
+        }
+        let id = entry_id.as_str();
         ensure_dir(&entry_dir);
         let mut items: Vec<RecycledFile> = Vec::new();
         let mut bytes: u64 = 0;
@@ -173,7 +206,12 @@ impl Store {
             if st.is_symlink {
                 continue;
             }
-            if !allowed_roots.iter().any(|r| is_within(r, &resolved)) {
+            // Must live under an allowed agent root by its REAL path. real_is_within
+            // resolves symlinks on the root and on the target's ancestors, so a path like
+            // ~/.codex/cache/file where ~/.codex/cache is a symlink to an external dir is
+            // rejected (its realpath escapes the real agent home). The lexical is_within
+            // check alone could be bypassed through such a symlinked parent.
+            if !allowed_roots.iter().any(|r| real_is_within(r, &resolved)) {
                 continue;
             }
             let base = resolved
@@ -182,10 +220,47 @@ impl Store {
                 .unwrap_or_else(|| "item".into());
             let backup = entry_dir.join(format!("{}-{}", i, base));
             if let Err(e) = fs::rename(&resolved, &backup) {
+                // Roll back any files already moved so the operation is atomic. A partial
+                // failure must NEVER delete the only backup: if a rename-back fails
+                // (original now occupied, or rename errors), the backup is the sole copy.
+                let mut unrestored: Vec<RecycledFile> = Vec::new();
                 for it in &items {
-                    let _ = fs::rename(&it.backup_path, &it.original_path);
+                    let orig_path = PathBuf::from(&it.original_path);
+                    let backup_path = PathBuf::from(&it.backup_path);
+                    if exists(&orig_path) {
+                        // Original is occupied — restoring would clobber it. Keep indexed.
+                        unrestored.push(it.clone());
+                        continue;
+                    }
+                    if fs::rename(&backup_path, &orig_path).is_err() && exists(&backup_path) {
+                        // Could not move the backup back — it is still the only copy.
+                        unrestored.push(it.clone());
+                    }
                 }
-                let _ = fs::remove_dir_all(&entry_dir);
+                if unrestored.is_empty() {
+                    // Every moved item is safely back; the entry dir is empty.
+                    let _ = fs::remove_dir_all(&entry_dir);
+                } else {
+                    // Preserve the unrestorable backups: index them as a recycle record so
+                    // they stay restorable instead of being silently (irreversibly) deleted.
+                    let now = now_ms();
+                    let retention = self.get_settings().recycle_retention_days as f64;
+                    let rescued = RecycleRecord {
+                        id: id.into(),
+                        name: format!("{} (rollback)", name),
+                        source: source.into(),
+                        size_bytes: Some(
+                            unrestored.iter().map(|it| stat_safe(&PathBuf::from(&it.backup_path)).map(|s| s.size).unwrap_or(0)).sum(),
+                        ),
+                        deleted_at: iso_from_ms(now),
+                        expires_at: iso_from_ms(now + retention * 86_400_000.0),
+                        restorable: true,
+                        items: unrestored,
+                    };
+                    let mut recs = self.read_recycle();
+                    recs.insert(0, rescued);
+                    self.write_recycle(&recs);
+                }
                 return Err(format!("rename failed: {e}"));
             }
             bytes += st.size;
@@ -226,10 +301,14 @@ impl Store {
         };
         let rec = recs[idx].clone();
         let mut restored = 0;
+        let mut skipped: Vec<RecycledFile> = Vec::new();
         for it in &rec.items {
             let orig = PathBuf::from(&it.original_path);
             let backup = PathBuf::from(&it.backup_path);
+            // Skip (keep indexed) if the original is occupied or the backup vanished —
+            // never drop the record, or the skipped backup becomes orphaned & unrestorable.
             if exists(&orig) || !exists(&backup) {
+                skipped.push(it.clone());
                 continue;
             }
             if let Some(p) = orig.parent() {
@@ -237,17 +316,26 @@ impl Store {
             }
             if fs::rename(&backup, &orig).is_ok() {
                 restored += 1;
+            } else {
+                // Could not move the backup back — keep it indexed so it stays restorable.
+                skipped.push(it.clone());
             }
         }
-        let dir = self.recycle_dir.join(&rec.id);
-        if is_within(&self.recycle_dir, &dir) && exists(&dir) {
-            if let Ok(rd) = fs::read_dir(&dir) {
-                if rd.count() == 0 {
-                    let _ = fs::remove_dir_all(&dir);
+        if skipped.is_empty() {
+            // Full restore: drop the record and remove the (now empty) backup dir.
+            let dir = self.recycle_dir.join(&rec.id);
+            if is_within(&self.recycle_dir, &dir) && exists(&dir) {
+                if let Ok(rd) = fs::read_dir(&dir) {
+                    if rd.count() == 0 {
+                        let _ = fs::remove_dir_all(&dir);
+                    }
                 }
             }
+            recs.remove(idx);
+        } else {
+            // Partial restore: keep the record so skipped backups stay indexed & restorable.
+            recs[idx].items = skipped;
         }
-        recs.remove(idx);
         self.write_recycle(&recs);
         restored > 0
     }

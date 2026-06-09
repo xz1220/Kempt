@@ -214,6 +214,7 @@ export function App() {
     return (
       <div className="app-shell">
         <SvgDefs />
+        <div className="titlebar-drag" data-tauri-drag-region />
         <div className="center-fill">
           <Spinner />
           正在加载…
@@ -226,6 +227,7 @@ export function App() {
     return (
       <div className="app-shell" style={{ display: "block" }}>
         <SvgDefs />
+        <div className="titlebar-drag" data-tauri-drag-region />
         <main className="main" style={{ height: "100vh" }}>
           <Onboarding
             runtimes={runtimes}
@@ -252,6 +254,7 @@ export function App() {
   return (
     <div className="app-shell">
       <SvgDefs />
+      <div className="titlebar-drag" data-tauri-drag-region />
       <Sidebar
         active={activeNav}
         onNavigate={navigate}

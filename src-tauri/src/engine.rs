@@ -2,14 +2,31 @@
 use crate::analyzer::{self, StoredPlan};
 use crate::cleaner;
 use crate::env::KemptEnv;
-use crate::scanner;
+use crate::scanner::{self, RawScan};
 use crate::store::Store;
 use crate::telemetry::{InEvent, Telemetry};
 use crate::types::*;
 use crate::util::{now_ms, short_hash};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
+
+/// Drop everything belonging to a disabled runtime so the Settings runtime toggles
+/// actually change scan/clean behavior. Directives have no agent tag, so they're kept
+/// (conflict detection spans both agents' shared config); everything else is per-agent.
+fn filter_scan_by_runtime(mut raw: RawScan, enabled: &HashSet<Agent>) -> RawScan {
+    raw.skills.retain(|i| enabled.contains(&i.agent));
+    raw.memories.retain(|i| enabled.contains(&i.agent));
+    raw.sessions.retain(|i| enabled.contains(&i.agent));
+    raw.junk.retain(|i| enabled.contains(&i.agent));
+    raw.runtimes.retain(|r| enabled.contains(&r.agent));
+    raw
+}
+
+/// The set of agents the user has left enabled in Settings.
+fn enabled_agents(settings: &Settings) -> HashSet<Agent> {
+    settings.runtimes.iter().filter(|r| r.enabled).map(|r| r.agent).collect()
+}
 
 const STEP_DEFS: &[(&str, &str)] = &[
     ("memory", "记忆"),
@@ -86,7 +103,11 @@ impl Engine {
 
     async fn run_scan(&self, scan_id: String) {
         let env = self.env.clone();
-        let raw = match tokio::task::spawn_blocking(move || scanner::scan(&env)).await {
+        // Honor the user's enabled-runtime setting so a disabled agent (e.g. Codex toggled
+        // off in Settings) is genuinely excluded from findings & cleanup, instead of the
+        // toggle being cosmetic.
+        let enabled = enabled_agents(&self.store.get_settings());
+        let raw = match tokio::task::spawn_blocking(move || filter_scan_by_runtime(scanner::scan(&env), &enabled)).await {
             Ok(r) => r,
             Err(_) => {
                 self.set_progress(&scan_id, |p| {
@@ -199,7 +220,10 @@ impl Engine {
             }
         }
 
-        let raw = scanner::scan(&self.env);
+        // Re-scan with the same enabled-runtime filter so the post-clean report is
+        // consistent with the original scan (a disabled agent stays excluded).
+        let enabled = enabled_agents(&settings);
+        let raw = filter_scan_by_runtime(scanner::scan(&self.env), &enabled);
         let fresh = analyzer::analyze(&raw, &self.env, &self.telemetry, now_ms());
         self.store.save_report(&fresh.report);
         let sp2 = StoredPlan { plan: fresh.plan, actions: fresh.actions };
