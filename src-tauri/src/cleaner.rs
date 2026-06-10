@@ -49,7 +49,9 @@ pub fn apply_plan(store: &Store, env: &KemptEnv, actions: &[CleanAction], select
             entry_ids.len()
         );
         let name = format!("{} ×{}", action.label, paths.len());
-        match store.move_to_recycle(&entry_id, &name, &action.source, &paths, &allowed, None) {
+        // Directory moves: lstat(dir).size is just the dirent, so pass the true
+        // recursive size computed at scan time for an honest reclaimed-bytes count.
+        match store.move_to_recycle(&entry_id, &name, &action.source, &paths, &allowed, action.size_bytes) {
             Ok(entry) => {
                 bytes += entry.size_bytes.unwrap_or(0);
                 entry_ids.push(entry.id);
