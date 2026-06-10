@@ -102,7 +102,7 @@ export function App() {
           flash("扫描失败:" + (e as Error).message);
           setView("home");
         }
-      }, 350);
+      }, 200);
     } catch (e) {
       flash("扫描启动失败:" + (e as Error).message);
       setView("home");
@@ -120,18 +120,22 @@ export function App() {
       }
       try {
         const p = await api.cleanPlan(report.id);
-        setPlan(p);
-        setSelectedItems(
-          new Set(
-            p.items
-              .filter((i) =>
-                fromDetail
-                  ? i.defaultSelected || i.findingIds.some((id) => selectedFindings.has(id))
-                  : true,
-              )
-              .map((i) => i.id),
-          ),
+        // From a dimension detail we honor ONLY the user's per-finding choices —
+        // pulling in other dimensions' default items here would surprise the user
+        // ("I picked 3 memories, why is it cleaning caches?").
+        const selectable = p.items.filter((i) =>
+          fromDetail ? i.findingIds.some((id) => selectedFindings.has(id)) : true,
         );
+        if (selectable.length === 0) {
+          flash(
+            fromDetail
+              ? "所选项暂无可自动清理的内容 —— 指令冲突这类需要到来源文件手动裁决。"
+              : "当前没有可自动清理的项 —— 报告里的问题需要手动处理。",
+          );
+          return;
+        }
+        setPlan(p);
+        setSelectedItems(new Set(selectable.map((i) => i.id)));
         setConfirming(true);
       } catch (e) {
         flash("生成清理计划失败:" + (e as Error).message);
@@ -166,8 +170,18 @@ export function App() {
     async (ids: string[], msg: string, goReport: boolean) => {
       setBusy(true);
       try {
-        await Promise.all(ids.map((id) => api.restore(id).catch(() => null)));
-        flash(msg);
+        const outcomes = await Promise.all(
+          ids.map((id) => api.restore(id).then(() => true).catch(() => false)),
+        );
+        const ok = outcomes.filter(Boolean).length;
+        // Report restore failures honestly instead of always claiming success.
+        flash(
+          ok === ids.length
+            ? msg
+            : ok > 0
+              ? `部分撤回:${ok}/${ids.length} 项已还原,其余失败,请重试。`
+              : "撤回失败,内容仍在回收站,请重试。",
+        );
         const rec = await api.recycle().catch(() => recycle);
         setRecycle(rec);
         setRecycleCount(rec.length);
@@ -265,7 +279,6 @@ export function App() {
             projectCount={projectCount}
             onScan={startScan}
             onViewReport={() => setView("report")}
-            onViewChecks={() => setView("privacy")}
           />
         )}
         {view === "scanning" && progress && <Scanning progress={progress} />}

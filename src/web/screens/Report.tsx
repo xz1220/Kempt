@@ -19,7 +19,10 @@ export function Report({
       .filter((f) => f.dimension === dim)
       .flatMap((f) => f.evidence)
       .slice(0, 3);
-  const cleanCount = report.summary.safeCount + report.summary.manualCount;
+  // Whether anything is actionable at all; the modal shows its own grouped item
+  // count, so the button intentionally carries no number (a findings-count here
+  // would contradict the modal's bundle count).
+  const cleanable = report.summary.safeCount + report.summary.manualCount > 0;
   const finishedAt = new Date(report.finishedAt);
   const when = `${timeStr(finishedAt)} · 全机扫描 · ${report.runtimes
     .filter((r) => r.detected)
@@ -39,9 +42,12 @@ export function Report({
             <Icon name="refresh" size={16} />
             重新扫描
           </Button>
-          <Button variant="dark" arrow onClick={onClean}>
-            一键清理 {cleanCount} 项
-          </Button>
+          {cleanable && (
+            <Button variant="dark" arrow onClick={onClean}>
+              一键清理
+              {report.summary.reclaimableBytes > 0 && ` · 回收 ${humanBytes(report.summary.reclaimableBytes)}`}
+            </Button>
+          )}
         </div>
       </div>
 

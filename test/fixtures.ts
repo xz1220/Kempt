@@ -50,10 +50,19 @@ export function buildFixture(): Fixture {
   w(path.join(memDir, "dup1.md"), "# Commit policy\n\n改完代码后自动 commit。\n");
   w(path.join(memDir, "dup2.md"), "# Commit policy\n\n提交前必须等用户确认。\n");
 
-  // skills: one stale, one fresh-but-low-retention (markdown-to-pdf), one fresh-high-retention (office-hours)
+  // skills: one stale, one fresh-but-low-retention (markdown-to-pdf), one
+  // fresh-high-retention (office-hours), and one old-but-recently-referenced
+  // (revived-thing — rescued by the transcript mention below)
   w(path.join(claudeHome, "skills", "legacy-thing", "SKILL.md"), skillMd("legacy-thing"), 200);
   w(path.join(claudeHome, "skills", "markdown-to-pdf", "SKILL.md"), skillMd("markdown-to-pdf"), 1);
   w(path.join(claudeHome, "skills", "office-hours", "SKILL.md"), skillMd("office-hours"), 1);
+  w(path.join(claudeHome, "skills", "revived-thing", "SKILL.md"), skillMd("revived-thing"), 120);
+  // recent transcript referencing revived-thing → heat rescue (MemoryOS N_visit)
+  w(
+    path.join(claudeHome, "projects", encoded, "sess-recent.jsonl"),
+    '{"type":"user","text":"run revived-thing on the report"}\n{"type":"assistant","text":"using revived-thing now"}\n',
+    3,
+  );
   // a symlinked skill must be ignored (no double counting / no traversal)
   try {
     fs.symlinkSync(path.join(claudeHome, "skills", "office-hours"), path.join(claudeHome, "skills", "linked"));
@@ -82,7 +91,7 @@ export function buildFixture(): Fixture {
   w(path.join(claudeHome, "settings.json"), '{ "note": "改完直接 commit 并推送" , "cleanupPeriodDays": 30 }');
   w(path.join(codexHome, "config.toml"), 'rule = "commit 前必须等用户确认,严禁自动提交"\n');
 
-  const env: KemptEnv = { claudeHome, codexHome, dataDir, appVersion: "0.1.0" };
+  const env: KemptEnv = { claudeHome, codexHome, dataDir, appVersion: "0.1.0", scanStepDelayMs: 0 };
   return {
     env,
     base,

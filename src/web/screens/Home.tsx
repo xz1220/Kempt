@@ -1,6 +1,51 @@
+import { useState } from "react";
 import { Button, Orb, ScoreRing } from "../components/ui";
 import { Icon } from "../components/Icon";
-import type { ScanReport, RuntimeInfo } from "../../core/types";
+import { iconFor } from "../components/blocks";
+import type { ScanReport, RuntimeInfo, DebtDimension } from "../../core/types";
+
+const CHECKS: { d: DebtDimension; t: string; s: string }[] = [
+  { d: "memory", t: "记忆污染", s: "CLAUDE.md / 记忆文件里过期、重复、互相矛盾的条目" },
+  { d: "tools", t: "工具重叠", s: "长期没用过、互相覆盖的技能与 MCP,每次会话白占上下文" },
+  { d: "conflict", t: "指令冲突", s: "Claude Code 与 Codex 两套配置里互相打架的规则" },
+  { d: "runtime", t: "常驻运行态", s: "残留进程、孤儿 daemon、被占用的锁" },
+  { d: "reclaimable", t: "可回收残留", s: "旧 session、缓存、日志 —— 安全回收,随时可还原" },
+];
+
+function ChecksDialog({ onClose }: { onClose: () => void }) {
+  return (
+    <div className="scrim" onClick={onClose}>
+      <div className="dialog" onClick={(e) => e.stopPropagation()}>
+        <div className="dh">
+          <div className="bracket">[ scanner / read-only ]</div>
+          <h3 className="thin">体检会查这 5 件事</h3>
+          <p>全程只读、本地完成。不读密钥与活跃会话,清理一律先进回收站。</p>
+        </div>
+        <div className="db">
+          {CHECKS.map((c) => (
+            <div className="setrow" style={{ margin: "0 0 10px" }} key={c.d}>
+              <span className="si" style={{ background: "var(--mint-bg)", color: "var(--mint-deep)" }}>
+                <Icon name={iconFor(c.d)} size={18} />
+              </span>
+              <div className="st2">
+                {c.t}
+                <small>{c.s}</small>
+              </div>
+            </div>
+          ))}
+        </div>
+        <div className="dfoot">
+          <span className="note">看完就可以放心扫了</span>
+          <div className="r">
+            <Button variant="dark" arrow onClick={onClose}>
+              知道了
+            </Button>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
 
 export function Home({
   report,
@@ -8,15 +53,14 @@ export function Home({
   projectCount,
   onScan,
   onViewReport,
-  onViewChecks,
 }: {
   report: ScanReport | null;
   runtimes: RuntimeInfo[];
   projectCount: number;
   onScan: () => void;
   onViewReport: () => void;
-  onViewChecks: () => void;
 }) {
+  const [checksOpen, setChecksOpen] = useState(false);
   const detected = runtimes.filter((r) => r.detected);
   if (!report) {
     return (
@@ -35,10 +79,11 @@ export function Home({
             <Button variant="dark" arrow onClick={onScan}>
               立即扫描
             </Button>
-            <Button variant="glass" onClick={onViewChecks}>
+            <Button variant="glass" onClick={() => setChecksOpen(true)}>
               看检测哪些项
             </Button>
           </div>
+          {checksOpen && <ChecksDialog onClose={() => setChecksOpen(false)} />}
           <div className="reassure" style={{ marginTop: 40 }}>
             <span>
               <Icon name="eye" size={14} />

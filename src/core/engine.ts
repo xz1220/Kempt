@@ -76,6 +76,22 @@ export class Engine {
     };
   }
 
+  /**
+   * Run the full scan → analyze → persist pipeline synchronously and return the
+   * results. Used by the CLI (no progress theater needed); the GUI's startScan
+   * wraps this with paced step progress.
+   */
+  scanSync(): { report: ScanReport; plan: CleanPlan } {
+    const enabled = new Set(
+      this.store.getSettings().runtimes.filter((r) => r.enabled).map((r) => r.agent),
+    );
+    const raw = filterScanByRuntime(scan(this.env), enabled);
+    const { report, plan, actions } = analyze(raw, this.env, this.telemetry);
+    this.store.saveReport(report);
+    this.store.savePlan(report.id, { plan, actions } satisfies CachedPlan);
+    return { report, plan };
+  }
+
   startScan(): string {
     const scanId = "scan-" + crypto.randomUUID().slice(0, 8);
     this.progress.set(scanId, {
@@ -126,7 +142,9 @@ export class Engine {
           currentLabel: `正在检测${STEP_DEFS[i].label}…`,
           steps,
         });
-        await delay(90);
+        // Pace each check so the user can see what was inspected (the raw scan
+        // itself finishes in well under a second, which reads as "did it even run?").
+        await delay(this.env.scanStepDelayMs);
       }
       const { report, plan, actions } = analyze(raw, this.env, this.telemetry);
       this.store.saveReport(report);

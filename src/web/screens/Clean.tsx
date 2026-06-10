@@ -22,7 +22,7 @@ export function CleanConfirm({
 }) {
   const safe = items.filter((i) => i.group === "safe");
   const manual = items.filter((i) => i.group === "manual");
-  const reclaim = items.reduce((a, i) => a + (i.sizeBytes ?? 0), 0);
+  const reclaim = safe.reduce((a, i) => a + (i.sizeBytes ?? 0), 0);
   const memMerge = manual.find((i) => i.preview);
 
   return (
