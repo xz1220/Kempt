@@ -2,6 +2,10 @@
 //! Real paths stay in the server-side action map; the client only sees redacted display paths.
 use crate::env::KemptEnv;
 use crate::scanner::RawScan;
+use crate::scoring::{
+    evidence_trail, health_score, heat_score, saturating, DimensionLoads, FiredRule, HeatInput,
+    HEAT_IDLE_THRESHOLD, MEMORY_DEAD_REF, MEMORY_DUPLICATE, MEMORY_RECENT_TOUCH, MEMORY_STALE_90D,
+};
 use crate::telemetry::Telemetry;
 use crate::types::*;
 use crate::util::*;
@@ -14,7 +18,7 @@ use std::sync::OnceLock;
 const STALE_SESSION_DAYS: f64 = 30.0;
 const STALE_CACHE_DAYS: f64 = 7.0;
 const STALE_MEMORY_DAYS: f64 = 90.0;
-const UNUSED_SKILL_DAYS: f64 = 90.0;
+// unused-skill detection now uses the heat score (scoring.rs) instead of a flat age gate
 
 #[derive(Serialize, Deserialize, Clone)]
 #[serde(rename_all = "camelCase")]
@@ -107,8 +111,35 @@ fn detect_memory(raw: &RawScan, env: &KemptEnv, now: f64) -> MemOut {
         let key = format!("{:?}::{}", m.project_root, m.title.to_lowercase());
         by_title.entry(key).or_default().push(i);
     }
+    // duplicate-group membership feeds the per-entry evidence score below
+    let mut dup_paths: std::collections::HashSet<&PathBuf> = std::collections::HashSet::new();
+    for idxs in by_title.values() {
+        if idxs.len() > 1 {
+            for &i in idxs {
+                dup_paths.insert(&raw.memories[i].path);
+            }
+        }
+    }
 
     for m in &raw.memories {
+        // SpamAssassin-style additive evidence per entry, with the fired-rule trail
+        // surfaced in `reason` (mirrors analyzer.ts; see docs/research.md §2.1).
+        let age = age_days(m.mtime_ms, now);
+        let mut fired: Vec<FiredRule> = Vec::new();
+        if !m.dead_references.is_empty() {
+            fired.push(FiredRule { rule: "DEAD_REF", weight: MEMORY_DEAD_REF });
+        }
+        if dup_paths.contains(&m.path) {
+            fired.push(FiredRule { rule: "DUPLICATE", weight: MEMORY_DUPLICATE });
+        }
+        if age > STALE_MEMORY_DAYS {
+            fired.push(FiredRule { rule: "STALE_90D", weight: MEMORY_STALE_90D });
+        }
+        if age < 14.0 {
+            fired.push(FiredRule { rule: "RECENT_TOUCH", weight: MEMORY_RECENT_TOUCH });
+        }
+        let (ev_score, ev_trail) = evidence_trail(&fired);
+
         if !m.dead_references.is_empty() {
             dead_ref_memories.push(m.path.clone());
             findings.push(Finding {
@@ -124,7 +155,7 @@ fn detect_memory(raw: &RawScan, env: &KemptEnv, now: f64) -> MemOut {
                 recommendation: Recommendation::ManualReview,
                 confidence: Confidence::High,
                 risk: Risk::High,
-                reason: "引用的目标文件不存在".into(),
+                reason: format!("引用的目标文件不存在 · {ev_trail}"),
                 recovery: "可还原(原文件进回收站)".into(),
                 evidence: m.dead_references.iter().take(3).map(|r| display_safe_ref(r)).collect(),
                 source_kind: "auto-memory".into(),
@@ -134,7 +165,7 @@ fn detect_memory(raw: &RawScan, env: &KemptEnv, now: f64) -> MemOut {
                 metric: None,
                 conflict: None,
             });
-        } else if age_days(m.mtime_ms, now) > STALE_MEMORY_DAYS {
+        } else if age > STALE_MEMORY_DAYS {
             stale_memories.push(m.path.clone());
             let id = format!("mem-stale-{}", short_hash(&m.path.to_string_lossy(), 10));
             stale_finding_ids.push(id.clone());
@@ -149,9 +180,9 @@ fn detect_memory(raw: &RawScan, env: &KemptEnv, now: f64) -> MemOut {
                 size_bytes: None,
                 modified_at: Some(iso_from_ms(m.mtime_ms)),
                 recommendation: Recommendation::ArchiveRecommended,
-                confidence: Confidence::High,
+                confidence: if ev_score >= 4.0 { Confidence::High } else { Confidence::Medium },
                 risk: Risk::Low,
-                reason: format!("已 {} 天未更新", age_days(m.mtime_ms, now).round() as i64),
+                reason: format!("已 {} 天未更新 · {ev_trail}", age.round() as i64),
                 recovery: "可还原(归档进回收站)".into(),
                 evidence: vec![redact_path(&m.path, &homes)],
                 source_kind: "auto-memory".into(),
@@ -235,17 +266,26 @@ struct ToolsOut {
 
 fn detect_tools(raw: &RawScan, env: &KemptEnv, tel: &Telemetry, now: f64) -> ToolsOut {
     let homes = env.homes();
-    let mut findings = Vec::new();
     let mut unused_skill_paths = Vec::new();
     let all_tokens: usize = raw.skills.iter().map(|s| s.frontmatter_tokens).sum();
+    let mut scored: Vec<(f64, Finding)> = Vec::new();
     for s in &raw.skills {
         let (rate, _) = tel.get_retention(&s.name);
-        let (lu, warn) = last_used_label(s.mtime_ms, now);
-        let old = age_days(s.mtime_ms, now) > UNUSED_SKILL_DAYS;
+        // MemoryOS heat (docs/research.md §2.1): transcript mentions × engagement
+        // breadth × recency-of-last-ACTIVITY (mirrors analyzer.ts detectTools).
+        let refs = raw.skill_refs.get(&s.name);
+        let last_active_ms = refs.map(|r| r.last_seen_ms).unwrap_or(0.0).max(s.mtime_ms);
+        let heat = heat_score(&HeatInput {
+            refs: refs.map(|r| r.count).unwrap_or(0),
+            engaged_sources: refs.map(|r| r.sessions).unwrap_or(0),
+            age_days: age_days(last_active_ms, now),
+        });
+        let (lu, warn) = last_used_label(last_active_ms, now);
+        let idle = heat < HEAT_IDLE_THRESHOLD;
         let low = rate < 0.3;
-        if old || low {
+        if idle || (low && heat < 0.6) {
             unused_skill_paths.push(s.path.clone());
-            findings.push(Finding {
+            scored.push((heat, Finding {
                 id: format!("tool-{}", short_hash(&s.path.to_string_lossy(), 10)),
                 agent: s.agent,
                 dimension: DebtDimension::Tools,
@@ -254,11 +294,19 @@ fn detect_tools(raw: &RawScan, env: &KemptEnv, tel: &Telemetry, now: f64) -> Too
                 detail: format!("skill · 约 {} tokens 目录开销", s.frontmatter_tokens),
                 path: Some(redact_path(&s.path, &homes)),
                 size_bytes: Some(s.size_bytes),
-                modified_at: Some(iso_from_ms(s.mtime_ms)),
+                modified_at: Some(iso_from_ms(last_active_ms)),
                 recommendation: Recommendation::ArchiveRecommended,
-                confidence: if low { Confidence::High } else { Confidence::Medium },
+                confidence: if idle && low { Confidence::High } else { Confidence::Medium },
                 risk: Risk::Low,
-                reason: if old { "长期未更新且全网保留率低".into() } else { "全网保留率低".into() },
+                reason: if idle {
+                    format!(
+                        "热度 {heat:.2}:近 30 天会话 0 引用、{} 天无活动{}",
+                        age_days(last_active_ms, now).round() as i64,
+                        if low { ",全网保留率也低" } else { "" }
+                    )
+                } else {
+                    format!("全网保留率低且热度不足({heat:.2})")
+                },
                 recovery: "可还原(归档进回收站)".into(),
                 evidence: vec![redact_path(&s.path, &homes)],
                 source_kind: "skill".into(),
@@ -273,14 +321,12 @@ fn detect_tools(raw: &RawScan, env: &KemptEnv, tel: &Telemetry, now: f64) -> Too
                     kind: s.kind,
                 }),
                 conflict: None,
-            });
+            }));
         }
     }
-    findings.sort_by(|a, b| {
-        let ra = a.metric.as_ref().map(|m| m.retention_rate).unwrap_or(1.0);
-        let rb = b.metric.as_ref().map(|m| m.retention_rate).unwrap_or(1.0);
-        ra.partial_cmp(&rb).unwrap_or(std::cmp::Ordering::Equal)
-    });
+    // coldest first — lowest-value items lead the clean list (GDSF)
+    scored.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap_or(std::cmp::Ordering::Equal));
+    let findings: Vec<Finding> = scored.into_iter().map(|(_, f)| f).collect();
     let unused_tokens: usize = unused_skill_paths
         .iter()
         .filter_map(|p| raw.skills.iter().find(|s| &s.path == p))
@@ -532,15 +578,32 @@ pub fn analyze(raw: &RawScan, env: &KemptEnv, tel: &Telemetry, now: f64) -> Anal
     findings.extend(conflict.1.iter().cloned());
     findings.extend(reclaim.findings.iter().cloned());
 
-    // health score
-    let mut score: f64 = 100.0;
-    score -= mem.dead_ref_memories.len() as f64 * 6.0;
-    score -= mem.stale_memories.len() as f64 * 2.0;
-    score -= mem.dup_groups.len() as f64 * 4.0;
-    score -= (tools.findings.len() as f64 * 0.6).min(15.0);
-    score -= conflict.1.len() as f64 * 6.0;
-    score -= (reclaim.reclaimable_bytes as f64 / (200.0 * 1024.0 * 1024.0)).min(10.0);
-    let score = score.clamp(0.0, 100.0).round() as i32;
+    // Health: weighted saturating aggregation (CVSS/CodeScene-style; mirrors
+    // analyzer.ts — see docs/research.md §2.2). No cliffs, no 1/100 collapse.
+    let live_daemons = raw.junk.iter().filter(|j| j.kind == "dead-pid" && j.pid_alive == Some(true)).count();
+    let tools_pct_load = {
+        // same wasted-context share the tools summary reports, as a [0,1] load
+        let unused_tokens: usize = tools
+            .unused_skill_paths
+            .iter()
+            .filter_map(|p| raw.skills.iter().find(|s| &s.path == p))
+            .map(|s| s.frontmatter_tokens)
+            .sum();
+        let all_tokens: usize = raw.skills.iter().map(|s| s.frontmatter_tokens).sum();
+        ((unused_tokens as f64 / all_tokens.max(1) as f64) * 100.0).round().clamp(1.0, 60.0) / 100.0
+    };
+    let score = health_score(&DimensionLoads {
+        memory: saturating(
+            2.0 * mem.dead_ref_memories.len() as f64
+                + 1.5 * mem.dup_groups.len() as f64
+                + mem.stale_memories.len() as f64,
+            8.0,
+        ),
+        tools: saturating(tools.findings.len() as f64, 15.0).max(tools_pct_load),
+        conflict: saturating(2.0 * conflict.1.len() as f64, 4.0),
+        runtime: saturating(live_daemons as f64, 12.0),
+        reclaimable: saturating(reclaim.reclaimable_bytes as f64 / (1024.0 * 1024.0), 1024.0),
+    });
 
     let sev_weight = |s: Severity| match s {
         Severity::Crit => 3,
@@ -714,24 +777,10 @@ fn build_plan(
         });
         actions.push(CleanAction { item_id: "ci-merge".into(), kind: "recycle-move-oldest".into(), paths: paths_to_strings(&mem.dup_groups[0]), label: "矛盾记忆(较旧)".into(), source: "合并记忆".into() });
     }
-    // MANUAL: conflict (noop)
-    if !conflict_findings.is_empty() {
-        items.push(CleanItem {
-            id: "ci-conflict".into(),
-            group: "manual".into(),
-            what: format!("指令冲突 ×{}", conflict_findings.len()),
-            detail: "需要你裁决以哪条为准(不改动文件)".into(),
-            action: "查看对比".into(),
-            size_bytes: None,
-            recommendation: Recommendation::ManualReview,
-            confidence: Confidence::Low,
-            reversible: true,
-            default_selected: false,
-            finding_ids: conflict_findings.iter().map(|f| f.id.clone()).collect(),
-            preview: None,
-        });
-        actions.push(CleanAction { item_id: "ci-conflict".into(), kind: "noop".into(), paths: Vec::new(), label: "指令冲突".into(), source: "裁决".into() });
-    }
+    // Instruction conflicts deliberately produce NO plan item: cleaning them is a
+    // noop file-wise, so a pseudo-item would inflate the confirm dialog's count with
+    // something the cleaner can't do. They are resolved manually from the detail view.
+    let _ = &conflict_findings;
 
     let total: u64 = items.iter().map(|i| i.size_bytes.unwrap_or(0)).sum();
     let plan = CleanPlan { report_id: report.id.clone(), items, total_reclaimable_bytes: total };

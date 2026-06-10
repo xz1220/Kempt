@@ -5,6 +5,7 @@ mod cleaner;
 mod engine;
 mod env;
 mod scanner;
+mod scoring;
 mod server;
 mod store;
 mod telemetry;

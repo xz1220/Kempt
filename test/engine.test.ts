@@ -62,13 +62,26 @@ describe("analyzer", () => {
     expect(JSON.stringify(report)).not.toContain("TOPSECRET");
   });
 
-  it("flags unused/low-retention skills but keeps fresh popular ones", () => {
+  it("heat scoring: flags cold skills, gives fresh installs grace, lets references revive", () => {
     const raw = scan(fx.env);
     const { report } = analyze(raw, fx.env, new Telemetry(fx.env));
     const tools = report.findings.filter((f) => f.dimension === "tools").map((f) => f.title);
-    expect(tools).toContain("legacy-thing"); // 200d old
-    expect(tools).toContain("markdown-to-pdf"); // low global retention
+    expect(tools).toContain("legacy-thing"); // 200d cold, zero refs → idle
+    // 1d old: grace period — crowd signal alone must not flag a fresh install
+    expect(tools).not.toContain("markdown-to-pdf");
     expect(tools).not.toContain("office-hours"); // fresh + high retention
+    // 120d old BUT mentioned in a 3-day-old transcript → heat rescue (MemoryOS)
+    expect(tools).not.toContain("revived-thing");
+    // the cold finding explains itself with the heat trail
+    const legacy = report.findings.find((f) => f.title === "legacy-thing")!;
+    expect(legacy.reason).toMatch(/热度/);
+  });
+
+  it("transcript reference counting feeds skillRefs (counts only, never content)", () => {
+    const raw = scan(fx.env);
+    expect(raw.skillRefs["revived-thing"]?.count).toBeGreaterThanOrEqual(2);
+    expect(raw.skillRefs["revived-thing"]?.sessions).toBe(1);
+    expect(raw.skillRefs["legacy-thing"]).toBeUndefined();
   });
 
   it("detects directive conflicts and memory debt", () => {
