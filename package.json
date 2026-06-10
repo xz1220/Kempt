@@ -6,10 +6,16 @@
   "description": "Kempt — keep your agents kempt. Local desktop app that diagnoses & cleans agent debt for Claude Code / Codex.",
   "author": "danielxing",
   "main": "electron/main.cjs",
+  "bin": {
+    "kempt": "./bin/kempt.mjs"
+  },
   "engines": {
     "node": ">=20"
   },
   "scripts": {
+    "cli": "tsx src/cli/main.ts",
+    "build:cli": "esbuild src/cli/main.ts --bundle --platform=node --format=esm --outfile=bin/kempt.mjs --log-level=error && chmod +x bin/kempt.mjs",
+    "prepare": "npm run build:cli",
     "dev": "node scripts/dev.mjs",
     "dev:web": "vite",
     "dev:server": "tsx watch src/server/index.ts",
