@@ -70,7 +70,7 @@ export function evidenceVerdict(fired: FiredRule[]): {
   return { score, verdict, trail };
 }
 
-/** Memory-entry rule weights (initial hand-set values; see docs/research.md §2.3). */
+/** Memory-entry rule weights (initial hand-set values; see docs/research.md §2.4). */
 export const MEMORY_RULES = {
   DEAD_REF: 2.5, // references a file that no longer exists
   DUPLICATE: 2.0, // near-duplicates are distractors — worse than junk (Context Rot)
