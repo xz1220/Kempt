@@ -44,8 +44,15 @@ export function buildFixture(): Fixture {
   const decodes = decoded === projRoot && fs.existsSync(decoded);
 
   const memDir = path.join(claudeHome, "projects", encoded, "memory");
-  // memory A: references a present file + a MISSING file (dead reference), and is old
-  w(path.join(memDir, "a.md"), "# Note A\n\nSee present.md and also missing.md for details.\n", 100);
+  // memory A: explicitly LINKS a present file + a MISSING file (dead reference), and is
+  // old. Bare prose mentions ("update package.json") must NOT count as references.
+  w(
+    path.join(memDir, "a.md"),
+    "# Note A\n\nSee [present](present.md) and [missing](missing.md). Also update package.json someday.\nRelated: [[neighbor-note]] and [[gone-note]].\n",
+    100,
+  );
+  // neighbor-note exists next to the memory file → [[neighbor-note]] is alive
+  w(path.join(memDir, "neighbor-note.md"), "# Neighbor\n", 100);
   // duplicate-title pair (potential conflict)
   w(path.join(memDir, "dup1.md"), "# Commit policy\n\n改完代码后自动 commit。\n");
   w(path.join(memDir, "dup2.md"), "# Commit policy\n\n提交前必须等用户确认。\n");
@@ -79,6 +86,31 @@ export function buildFixture(): Fixture {
   // caches + logs (reclaimable)
   w(path.join(codexHome, "cache", "codex_app_directory", "abc.json"), "x".repeat(2048), 20);
   w(path.join(codexHome, "log", "codex-tui.log"), "log".repeat(500), 20);
+
+  // archived sessions: cold by definition (codex moved them aside already)
+  w(path.join(codexHome, "archived_sessions", "rollout-old.jsonl"), "{}\n".repeat(200), 10);
+  // generated media older than the 7-day gate
+  w(path.join(codexHome, "generated_images", "img-1.png"), "P".repeat(4096), 20);
+  w(path.join(codexHome, "computer-use", "rec-1.webm"), "R".repeat(4096), 20);
+  // root sqlite family — REPORT-ONLY db bloat, must never enter the clean plan.
+  // Sparse-truncated to 300MB so the bloat threshold fires without writing 300MB.
+  w(path.join(codexHome, "logs_2.sqlite"), "S".repeat(8192), 1);
+  fs.truncateSync(path.join(codexHome, "logs_2.sqlite"), 300 * 1024 * 1024);
+  w(path.join(codexHome, "logs_2.sqlite-wal"), "W".repeat(4096), 1);
+
+  // claude-side residue: file-history (old), paste-cache, uninstalled leftovers
+  w(path.join(claudeHome, "file-history", "abc", "v1.txt"), "h".repeat(1024), 45);
+  w(path.join(claudeHome, "paste-cache", "paste-1.txt"), "p".repeat(512), 20);
+  w(path.join(claudeHome, "skills-uninstalled", "old-skill", "SKILL.md"), skillMd("old-skill"), 50);
+
+  // orphan project: encoded cwd that no longer exists, quiet for 10 days
+  const goneProj = path.join(base, "goneproj");
+  const goneEncoded = goneProj.replace(/\//g, "-");
+  w(path.join(claudeHome, "projects", goneEncoded, "dead-sess.jsonl"), "{}\n".repeat(100), 10);
+
+  // bloated skill: junk node_modules inside a skill dir (manual review, reinstallable)
+  w(path.join(claudeHome, "skills", "fat-skill", "SKILL.md"), skillMd("fat-skill"), 1);
+  w(path.join(claudeHome, "skills", "fat-skill", "node_modules", "dep", "index.js"), "j".repeat(64 * 1024), 1);
 
   // dead PID daemon file
   w(path.join(codexHome, "app-server-daemon", "app-server.pid"), "987654\n");
