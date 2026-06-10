@@ -42,6 +42,11 @@ export interface CleanAction {
   paths: string[];
   label: string;
   source: string;
+  /**
+   * True recursive byte count for directory moves. lstat(dir).size is just the
+   * dirent size, so without this the reclaimed-bytes report would lie.
+   */
+  sizeBytes?: number;
 }
 
 export interface AnalyzeResult {
@@ -202,6 +207,9 @@ function detectMemory(raw: RawScan, env: KemptEnv, now: number) {
   return { dim, findings, deadRefMemories, staleMemories, dupGroups };
 }
 
+// A skill carrying junk dirs or simply enormous is "bloated" — disk debt even when hot.
+const BLOATED_SKILL_MIN_BYTES = 100 * 1024 * 1024;
+
 function detectTools(raw: RawScan, env: KemptEnv, tel: Telemetry, now: number) {
   const scored: { heat: number; f: Finding }[] = [];
   const homes = homesFor(env);
@@ -234,7 +242,7 @@ function detectTools(raw: RawScan, env: KemptEnv, tel: Telemetry, now: number) {
           title: s.name,
           detail: `${s.kind} · 约 ${s.frontmatterTokens} tokens 目录开销`,
           path: redactPath(s.path, homes),
-          sizeBytes: s.sizeBytes,
+          sizeBytes: s.dirSizeBytes,
           modifiedAt: new Date(lastActiveMs).toISOString(),
           recommendation: "archive_recommended",
           confidence: idle && lowRetention ? "high" : "medium",
@@ -261,6 +269,43 @@ function detectTools(raw: RawScan, env: KemptEnv, tel: Telemetry, now: number) {
   // coldest first — the GDSF idea: lowest-value items lead the clean list
   scored.sort((a, b) => a.heat - b.heat);
   const findings = scored.map((x) => x.f);
+
+  // Bloated skills: junk dirs (node_modules/.git/...) or simply enormous. The agent's
+  // context never reads these bytes, but the disk pays for them. Hot skills stay —
+  // only their junk is offered (manual, reversible, reinstallable).
+  const bloated = raw.skills
+    .filter((s) => s.junkDirs.length > 0 || s.dirSizeBytes > BLOATED_SKILL_MIN_BYTES)
+    .sort((a, b) => b.dirSizeBytes - a.dirSizeBytes);
+  const skillJunkBytes = bloated.reduce((a, s) => a + s.junkDirs.reduce((x, j) => x + j.sizeBytes, 0), 0);
+  for (const s of bloated) {
+    const junkSorted = [...s.junkDirs].sort((a, b) => b.sizeBytes - a.sizeBytes);
+    const junkBytes = junkSorted.reduce((a, j) => a + j.sizeBytes, 0);
+    const junkList = junkSorted.map((j) => `${j.name} ${humanBytes(j.sizeBytes)}`).join(" + ");
+    findings.push({
+      id: "tool-bloat-" + shortHash(s.path),
+      agent: s.agent,
+      dimension: "tools",
+      category: "bloated-skill",
+      title: `巨型技能:${s.name}`,
+      detail: `技能目录共 ${humanBytes(s.dirSizeBytes)}${junkList ? `,其中 ${junkList}` : ""}。Agent 的上下文从不读这些字节,磁盘却一直养着。`,
+      path: redactPath(s.path, homes),
+      sizeBytes: junkBytes || s.dirSizeBytes,
+      modifiedAt: new Date(s.mtimeMs).toISOString(),
+      recommendation: "manual_review",
+      confidence: "high",
+      risk: "medium",
+      reason: junkList
+        ? `依赖/缓存目录 ${humanBytes(junkBytes)} 与技能逻辑无关;清掉后重装依赖即可恢复`
+        : `目录体积超过 ${humanBytes(BLOATED_SKILL_MIN_BYTES)}`,
+      recovery: "可还原(进回收站);依赖目录重装即可重建",
+      evidence: junkSorted.slice(0, 3).map((j) => `${redactPath(j.path, homes)} · ${humanBytes(j.sizeBytes)}`),
+      sourceKind: "skill",
+      activeProcessRefs: 0,
+      redactionLevel: "partial",
+      suggestion: junkList ? "回收依赖/缓存目录(可还原)" : "确认后整体归档",
+    });
+  }
+
   const unusedTokens = unusedSkills.reduce((a, s) => a + s.frontmatterTokens, 0);
   const pct = Math.min(60, Math.max(1, Math.round((unusedTokens / Math.max(allTokens, 1)) * 100)));
   const severity: Severity = findings.length === 0 ? "good" : "warn";
@@ -272,11 +317,13 @@ function detectTools(raw: RawScan, env: KemptEnv, tel: Telemetry, now: number) {
     summary:
       findings.length === 0
         ? "技能精简,没有明显闲置。"
-        : `个技能闲置,白占约 ${pct}% 上下文预算。`,
+        : bloated.length && !unusedSkills.length
+          ? `${bloated.length} 个技能体积异常,拖着 ${humanBytes(skillJunkBytes || bloated[0].dirSizeBytes)} 包袱。`
+          : `个技能闲置,白占约 ${pct}% 上下文预算。`,
     findingCount: findings.length,
     findingIds: findings.map((f) => f.id),
   };
-  return { dim, findings, unusedSkills, pct };
+  return { dim, findings, unusedSkills, pct, bloated, skillJunkBytes };
 }
 
 function totalSkillTokens(skills: RawSkill[]): number {
@@ -337,8 +384,32 @@ function firstSentence(text: string, re: RegExp): string {
   return (hit || lines[0] || "").trim().slice(0, 120);
 }
 
-function detectRuntime(raw: RawScan) {
-  const liveDaemons = raw.junk.filter((j) => j.kind === "dead-pid" && j.pidAlive === true).length;
+function detectRuntime(raw: RawScan, env: KemptEnv) {
+  const homes = homesFor(env);
+  const live = raw.junk.filter((j) => j.kind === "dead-pid" && j.pidAlive === true);
+  const liveDaemons = live.length;
+  const findings: Finding[] = [];
+  if (liveDaemons > 0) {
+    // Informational with verifiable evidence — the user can cross-check each PID
+    // marker themselves. Kempt never touches a living process.
+    findings.push({
+      id: "runtime-live-" + shortHash(live.map((j) => j.path).join("|")),
+      agent: live[0].agent,
+      dimension: "runtime",
+      category: "live-daemons",
+      title: `${liveDaemons} 个 Agent 后台进程在运行`,
+      detail: "这些 PID 标记对应的进程仍然存活。多数是正常的 daemon/会话;数量异常偏高时,说明有忘记关的后台任务在吃内存。",
+      recommendation: "do_not_touch",
+      confidence: "high",
+      risk: "low",
+      reason: `${liveDaemons} 个 PID 标记的进程经存活探测确认在跑`,
+      recovery: "Kempt 不动正在运行的进程;请在对应工具里退出",
+      evidence: live.slice(0, 5).map((j) => redactPath(j.path, homes)),
+      sourceKind: "runtime",
+      activeProcessRefs: liveDaemons,
+      redactionLevel: "partial",
+    });
+  }
   const severity: Severity = liveDaemons > 4 ? "warn" : "good";
   const dim: DimensionResult = {
     dimension: "runtime",
@@ -349,61 +420,147 @@ function detectRuntime(raw: RawScan) {
       liveDaemons === 0
         ? "无僵尸进程,daemon 与内存都正常。"
         : `个常驻进程在跑,注意后台占用。`,
-    findingCount: 0,
-    findingIds: [],
+    findingCount: findings.length,
+    findingIds: findings.map((f) => f.id),
   };
-  return { dim, findings: [] as Finding[], liveDaemons };
+  return { dim, findings, liveDaemons };
 }
 
-function detectReclaimable(raw: RawScan, env: KemptEnv, now: number) {
+// Per-category quiet periods before residue is offered for cleaning.
+const ARCHIVED_MIN_AGE_DAYS = 2; // explicitly archived = cold by definition; tiny guard
+const MEDIA_MIN_AGE_DAYS = 7;
+const HISTORY_MIN_AGE_DAYS = 30; // claude's file-edit history backs undo — keep a month
+const DB_BLOAT_MIN_BYTES = 256 * 1024 * 1024;
+
+function detectReclaimable(raw: RawScan, env: KemptEnv, now: number, skillJunkBytes: number) {
   const homes = homesFor(env);
   const findings: Finding[] = [];
-  const staleSessions = raw.sessions.filter((s) => ageDays(s.mtimeMs, now) > STALE_SESSION_DAYS);
-  const orphanCaches = raw.junk.filter(
-    (j) => (j.kind === "cache" || j.kind === "log") && ageDays(j.mtimeMs, now) > STALE_CACHE_DAYS,
-  );
-  const deadPids = raw.junk.filter((j) => j.kind === "dead-pid" && j.pidAlive === false);
+  const byKind = (kinds: string[], minAgeDays: number) =>
+    raw.junk.filter((j) => kinds.includes(j.kind) && ageDays(j.mtimeMs, now) > minAgeDays);
 
-  const sessionBytes = staleSessions.reduce((a, s) => a + s.sizeBytes, 0);
-  const cacheBytes = orphanCaches.reduce((a, s) => a + s.sizeBytes, 0);
-  const total = sessionBytes + cacheBytes;
+  const staleSessions = raw.sessions.filter((s) => ageDays(s.mtimeMs, now) > STALE_SESSION_DAYS);
+  const archived = byKind(["archived-session"], ARCHIVED_MIN_AGE_DAYS);
+  const media = byKind(["media"], MEDIA_MIN_AGE_DAYS);
+  const orphanCaches = byKind(["cache", "log"], STALE_CACHE_DAYS);
+  const history = byKind(["history"], HISTORY_MIN_AGE_DAYS);
+  const uninstalled = byKind(["uninstalled"], 0);
+  const orphanProjects = raw.junk.filter((j) => j.kind === "orphan-project"); // age-gated in scanner
+  const deadPids = raw.junk.filter((j) => j.kind === "dead-pid" && j.pidAlive === false);
+  const dbFiles = raw.junk.filter((j) => j.kind === "db");
+
+  const sum = (xs: { sizeBytes: number }[]) => xs.reduce((a, s) => a + s.sizeBytes, 0);
+  // Aggregate findings span both agents; tag them by whichever agent contributes
+  // most members so a disabled runtime never leaks into the report.
+  const agentOf = (xs: { agent: "claude-code" | "codex" }[], fallback: "claude-code" | "codex") => {
+    if (!xs.length) return fallback;
+    const codex = xs.filter((x) => x.agent === "codex").length;
+    return codex * 2 >= xs.length ? "codex" : "claude-code";
+  };
+  const cacheJunkAll = [...orphanCaches, ...history, ...uninstalled];
+  const sessionBytes = sum(staleSessions);
+  const archivedBytes = sum(archived);
+  const mediaBytes = sum(media);
+  const cacheBytes = sum(orphanCaches) + sum(history) + sum(uninstalled);
+  const orphanBytes = sum(orphanProjects);
+  const dbBytes = sum(dbFiles);
+
+  // One-click-safe bytes: everything reversible the cleaner will actually move.
+  const safeBytes = sessionBytes + archivedBytes + mediaBytes + cacheBytes + orphanBytes;
+  // Total residue debt shown on the dimension (includes report-only DB bloat).
+  const dbBloated = dbBytes > DB_BLOAT_MIN_BYTES;
+  const totalDebt = safeBytes + (dbBloated ? dbBytes : 0);
 
   if (staleSessions.length) {
     findings.push(
-      junkFinding("reclaim-sessions", "claude-code", "reclaimable", "旧 session 可归档", `${staleSessions.length} 个 session 超过 ${STALE_SESSION_DAYS} 天未打开`, sessionBytes, "archive_recommended", "可还原(归档进回收站)"),
+      junkFinding("reclaim-sessions", agentOf(staleSessions, "claude-code"), "旧 session 可归档", `${staleSessions.length} 个 session 超过 ${STALE_SESSION_DAYS} 天未打开`, sessionBytes, "archive_recommended", "可还原(归档进回收站)"),
     );
   }
-  if (orphanCaches.length) {
+  if (archived.length) {
     findings.push(
-      junkFinding("reclaim-cache", "codex", "reclaimable", "孤儿缓存与日志", `${orphanCaches.length} 个缓存/日志文件无活跃引用`, cacheBytes, "safe_to_clean", "可还原(进回收站)"),
+      junkFinding("reclaim-archived", "codex", "已归档会话还在占地", `${archived.length} 个会话已被 Codex 归档却从未清走——归档即冷数据`, archivedBytes, "safe_to_clean", "可还原(进回收站)"),
+    );
+  }
+  if (orphanProjects.length) {
+    const f = junkFinding(
+      "reclaim-orphans",
+      "claude-code",
+      "孤儿项目残留",
+      `${orphanProjects.length} 个项目的原始目录已被删除(临时 worktree / 已删仓库),它们的转录与记忆再也无法被使用`,
+      orphanBytes,
+      "safe_to_clean",
+      "可还原(整目录进回收站)",
+    );
+    f.evidence = [...orphanProjects]
+      .sort((a, b) => b.sizeBytes - a.sizeBytes)
+      .slice(0, 3)
+      .map((j) => `${redactPath(j.path, homes)} · ${humanBytes(j.sizeBytes)}`);
+    findings.push(f);
+  }
+  if (media.length) {
+    findings.push(
+      junkFinding("reclaim-media", "codex", "生成图片与录屏", `${media.length} 个生成产物超过 ${MEDIA_MIN_AGE_DAYS} 天没动过`, mediaBytes, "safe_to_clean", "可还原(进回收站)"),
+    );
+  }
+  if (orphanCaches.length + history.length + uninstalled.length > 0) {
+    findings.push(
+      junkFinding("reclaim-cache", agentOf(cacheJunkAll, "codex"), "缓存、日志与卸载残留", `${orphanCaches.length + history.length + uninstalled.length} 个缓存/日志/历史文件无活跃引用`, cacheBytes, "safe_to_clean", "可还原(进回收站)"),
     );
   }
   if (deadPids.length) {
     findings.push(
-      junkFinding("reclaim-pid", "codex", "reclaimable", "残留 PID 文件", `${deadPids.length} 个进程已死的标记文件`, 0, "safe_to_clean", "可还原(进回收站)"),
+      junkFinding("reclaim-pid", agentOf(deadPids, "codex"), "残留 PID 文件", `${deadPids.length} 个进程已死的标记文件`, 0, "safe_to_clean", "可还原(进回收站)"),
     );
   }
+  if (dbBloated) {
+    const f = junkFinding(
+      "reclaim-db",
+      "codex",
+      "Codex 数据库膨胀",
+      `本地 sqlite(日志/状态)合计 ${humanBytes(dbBytes)}。Kempt 绝不碰数据库——进程正持有它,移动会损坏。`,
+      dbBytes,
+      "do_not_touch",
+      "在 Codex 完全退出后,可自行用 sqlite3 执行 VACUUM / wal_checkpoint 收缩",
+    );
+    f.risk = "high";
+    f.evidence = dbFiles
+      .sort((a, b) => b.sizeBytes - a.sizeBytes)
+      .slice(0, 3)
+      .map((j) => `${redactPath(j.path, homes)} · ${humanBytes(j.sizeBytes)}`);
+    findings.push(f);
+  }
 
-  const severity: Severity = total > 200 * 1024 * 1024 || findings.length > 1 ? "warn" : findings.length ? "warn" : "good";
+  const severity: Severity = totalDebt > 200 * 1024 * 1024 || findings.length > 1 ? "warn" : findings.length ? "warn" : "good";
   const dim: DimensionResult = {
     dimension: "reclaimable",
     name: "可回收残留",
     severity: findings.length ? severity : "good",
-    metricValue: total > 0 ? humanBytes(total).split(" ")[0] : "0",
-    metricUnit: total > 0 ? humanBytes(total).split(" ")[1] : "B",
+    metricValue: totalDebt > 0 ? humanBytes(totalDebt).split(" ")[0] : "0",
+    metricUnit: totalDebt > 0 ? humanBytes(totalDebt).split(" ")[1] : "B",
     summary:
       findings.length === 0
         ? "没有明显可回收的残留。"
-        : `旧 session 与缓存可回收,留着只占地方。`,
+        : `其中一键可安全回收 ${humanBytes(safeBytes)},留着只占地方。`,
     findingCount: findings.length,
     findingIds: findings.map((f) => f.id),
   };
-  return { dim, findings, staleSessions, orphanCaches, deadPids, reclaimableBytes: total };
+  return {
+    dim,
+    findings,
+    staleSessions,
+    archived,
+    media,
+    orphanCaches,
+    history,
+    uninstalled,
+    orphanProjects,
+    deadPids,
+    reclaimableBytes: safeBytes,
+    totalDebtBytes: totalDebt + skillJunkBytes,
+  };
 
   function junkFinding(
     id: string,
     agent: "claude-code" | "codex",
-    dimension: DebtDimension,
     title: string,
     detail: string,
     sizeBytes: number,
@@ -413,7 +570,7 @@ function detectReclaimable(raw: RawScan, env: KemptEnv, now: number) {
     return {
       id,
       agent,
-      dimension,
+      dimension: "reclaimable" as DebtDimension,
       category: "reclaimable",
       title,
       detail,
@@ -429,7 +586,6 @@ function detectReclaimable(raw: RawScan, env: KemptEnv, now: number) {
       redactionLevel: "full",
     };
   }
-  void homes;
 }
 
 // ---------- main ----------
@@ -438,8 +594,8 @@ export function analyze(raw: RawScan, env: KemptEnv, tel: Telemetry, now = Date.
   const mem = detectMemory(raw, env, now);
   const tools = detectTools(raw, env, tel, now);
   const conflict = detectConflict(raw);
-  const runtime = detectRuntime(raw);
-  const reclaim = detectReclaimable(raw, env, now);
+  const runtime = detectRuntime(raw, env);
+  const reclaim = detectReclaimable(raw, env, now, tools.skillJunkBytes);
 
   const dimensions = [mem.dim, tools.dim, conflict.dim, runtime.dim, reclaim.dim];
   const findings = [...mem.findings, ...tools.findings, ...conflict.findings, ...runtime.findings, ...reclaim.findings];
@@ -452,10 +608,14 @@ export function analyze(raw: RawScan, env: KemptEnv, tel: Telemetry, now = Date.
       2 * mem.deadRefMemories.length + 1.5 * mem.dupGroups.length + mem.staleMemories.length,
       8,
     ),
-    tools: Math.max(saturating(tools.findings.length, 15), tools.pct / 100),
+    tools: Math.max(
+      saturating(tools.findings.length, 15),
+      tools.pct / 100,
+      saturating(tools.skillJunkBytes / (1024 * 1024), 2048),
+    ),
     conflict: saturating(2 * conflict.findings.length, 4),
     runtime: saturating(runtime.liveDaemons, 12),
-    reclaimable: saturating(reclaim.reclaimableBytes / (1024 * 1024), 1024),
+    reclaimable: saturating(reclaim.totalDebtBytes / (1024 * 1024), 1024),
   });
 
   const sevWeight: Record<Severity, number> = { crit: 3, warn: 2, good: 0 };
@@ -533,11 +693,72 @@ function buildPlan(
         defaultSelected: true,
         findingIds: ["reclaim-sessions"],
       },
-      { itemId: "ci-sessions", kind: "recycle-move", paths: d.reclaim.staleSessions.map((s) => s.path), label: "旧 session", source: "一键清理" },
+      { itemId: "ci-sessions", kind: "recycle-move", paths: d.reclaim.staleSessions.map((s) => s.path), label: "旧 session", source: "一键清理", sizeBytes: bytes },
+    );
+  }
+  // SAFE: archived sessions (cold by definition)
+  if (d.reclaim.archived.length) {
+    const bytes = d.reclaim.archived.reduce((a, j) => a + j.sizeBytes, 0);
+    push(
+      {
+        id: "ci-archived",
+        group: "safe",
+        what: `${d.reclaim.archived.length} 个已归档会话`,
+        detail: "Codex 已归档却从未清走 · 归档即冷数据",
+        action: "移到回收站",
+        sizeBytes: bytes,
+        recommendation: "safe_to_clean",
+        confidence: "high",
+        reversible: true,
+        defaultSelected: true,
+        findingIds: ["reclaim-archived"],
+      },
+      { itemId: "ci-archived", kind: "recycle-move", paths: d.reclaim.archived.map((j) => j.path), label: "已归档会话", source: "一键清理", sizeBytes: bytes },
+    );
+  }
+  // SAFE: orphan project residue (original cwd is gone)
+  if (d.reclaim.orphanProjects.length) {
+    const bytes = d.reclaim.orphanProjects.reduce((a, j) => a + j.sizeBytes, 0);
+    push(
+      {
+        id: "ci-orphans",
+        group: "safe",
+        what: `${d.reclaim.orphanProjects.length} 个孤儿项目残留`,
+        detail: "原始目录已删除(临时 worktree / 已删仓库)· 转录无法再被使用",
+        action: "整目录移到回收站",
+        sizeBytes: bytes,
+        recommendation: "safe_to_clean",
+        confidence: "high",
+        reversible: true,
+        defaultSelected: true,
+        findingIds: ["reclaim-orphans"],
+      },
+      { itemId: "ci-orphans", kind: "recycle-move", paths: d.reclaim.orphanProjects.map((j) => j.path), label: "孤儿项目", source: "一键清理", sizeBytes: bytes },
+    );
+  }
+  // SAFE: old generated media
+  if (d.reclaim.media.length) {
+    const bytes = d.reclaim.media.reduce((a, j) => a + j.sizeBytes, 0);
+    push(
+      {
+        id: "ci-media",
+        group: "safe",
+        what: `${d.reclaim.media.length} 个生成图片/录屏`,
+        detail: `超 ${7} 天未访问的生成产物`,
+        action: "移到回收站",
+        sizeBytes: bytes,
+        recommendation: "safe_to_clean",
+        confidence: "high",
+        reversible: true,
+        defaultSelected: true,
+        findingIds: ["reclaim-media"],
+      },
+      { itemId: "ci-media", kind: "recycle-move", paths: d.reclaim.media.map((j) => j.path), label: "生成媒体", source: "一键清理", sizeBytes: bytes },
     );
   }
   // SAFE: unused skills
   if (d.tools.unusedSkills.length) {
+    const bytes = d.tools.unusedSkills.reduce((a, s) => a + s.dirSizeBytes, 0);
     push(
       {
         id: "ci-skills",
@@ -545,13 +766,34 @@ function buildPlan(
         what: `${d.tools.unusedSkills.length} 个未使用技能`,
         detail: `长期未更新 / 全网保留率低 · 释放约 ${d.tools.pct}% 上下文预算`,
         action: "归档目录项",
+        sizeBytes: bytes,
         recommendation: "archive_recommended",
         confidence: "medium",
         reversible: true,
         defaultSelected: true,
-        findingIds: d.tools.findings.map((f) => f.id),
+        findingIds: d.tools.findings.filter((f) => f.category === "unused-skill").map((f) => f.id),
       },
-      { itemId: "ci-skills", kind: "recycle-move", paths: d.tools.unusedSkills.map((s) => s.path), label: "未使用技能", source: "一键清理" },
+      { itemId: "ci-skills", kind: "recycle-move", paths: d.tools.unusedSkills.map((s) => s.path), label: "未使用技能", source: "一键清理", sizeBytes: bytes },
+    );
+  }
+  // MANUAL: skill junk dirs (deps/VCS caches inside hot skills — reinstallable)
+  if (d.tools.skillJunkBytes > 0) {
+    const junkPaths = d.tools.bloated.flatMap((s) => s.junkDirs.map((j) => j.path));
+    push(
+      {
+        id: "ci-skill-junk",
+        group: "manual",
+        what: `技能内的依赖/缓存目录 ×${junkPaths.length}`,
+        detail: `node_modules / .git 等 · 共 ${humanBytes(d.tools.skillJunkBytes)} · 技能本体保留,重装依赖即可恢复`,
+        action: "移到回收站",
+        sizeBytes: d.tools.skillJunkBytes,
+        recommendation: "manual_review",
+        confidence: "high",
+        reversible: true,
+        defaultSelected: false,
+        findingIds: d.tools.findings.filter((f) => f.category === "bloated-skill").map((f) => f.id),
+      },
+      { itemId: "ci-skill-junk", kind: "recycle-move", paths: junkPaths, label: "技能依赖/缓存", source: "清理技能包袱", sizeBytes: d.tools.skillJunkBytes },
     );
   }
   // SAFE: stale memory files (refs all gone / 90d)
@@ -572,16 +814,17 @@ function buildPlan(
       { itemId: "ci-stale-memory", kind: "recycle-move", paths: d.mem.staleMemories, label: "陈旧记忆", source: "一键清理" },
     );
   }
-  // SAFE: orphan caches + dead pids
-  const cachePaths = [...d.reclaim.orphanCaches.map((j) => j.path), ...d.reclaim.deadPids.map((j) => j.path)];
+  // SAFE: orphan caches + edit history + uninstalled leftovers + dead pids
+  const cacheJunk = [...d.reclaim.orphanCaches, ...d.reclaim.history, ...d.reclaim.uninstalled];
+  const cachePaths = [...cacheJunk.map((j) => j.path), ...d.reclaim.deadPids.map((j) => j.path)];
   if (cachePaths.length) {
-    const bytes = d.reclaim.orphanCaches.reduce((a, j) => a + j.sizeBytes, 0);
+    const bytes = cacheJunk.reduce((a, j) => a + j.sizeBytes, 0);
     push(
       {
         id: "ci-cache",
         group: "safe",
-        what: "孤儿缓存与日志",
-        detail: "无进程引用 · app-server / 缓存残留",
+        what: "缓存、日志与卸载残留",
+        detail: "无进程引用 · 缓存 / 调试日志 / 旧编辑历史 / 已卸载技能",
         action: "删除(进回收站)",
         sizeBytes: bytes,
         recommendation: "safe_to_clean",
@@ -590,7 +833,7 @@ function buildPlan(
         defaultSelected: true,
         findingIds: ["reclaim-cache", "reclaim-pid"],
       },
-      { itemId: "ci-cache", kind: "recycle-move", paths: cachePaths, label: "缓存与日志", source: "一键清理" },
+      { itemId: "ci-cache", kind: "recycle-move", paths: cachePaths, label: "缓存与日志", source: "一键清理", sizeBytes: bytes },
     );
   }
   // MANUAL: memory merge (duplicates)
