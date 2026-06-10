@@ -70,6 +70,21 @@ pub fn read_dirents(p: &Path) -> Vec<Dirent> {
     out
 }
 
+/// Read up to `max` bytes from the head of a file safely (never a symlink/dir,
+/// never errors out). Unlike read_text_safe this reads a PREFIX of large files,
+/// suiting reference counting in big session transcripts.
+pub fn read_head_safe(p: &Path, max: u64) -> Option<String> {
+    use std::io::Read;
+    let st = stat_safe(p)?;
+    if st.is_dir || st.is_symlink {
+        return None;
+    }
+    let f = fs::File::open(p).ok()?;
+    let mut buf = Vec::with_capacity(st.size.min(max) as usize);
+    f.take(max).read_to_end(&mut buf).ok()?;
+    Some(String::from_utf8_lossy(&buf).into_owned())
+}
+
 /// Read a small text file safely (size-capped, never a symlink/dir).
 pub fn read_text_safe(p: &Path) -> Option<String> {
     let st = stat_safe(p)?;

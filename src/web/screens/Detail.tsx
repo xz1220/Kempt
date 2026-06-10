@@ -66,8 +66,8 @@ export function Detail({
             已选 <b>{selCount} / {findings.length}</b> 项
           </div>
           <div className="r">
-            <Button variant="dark" arrow onClick={onApply}>
-              加入清理清单
+            <Button variant="dark" arrow onClick={onApply} disabled={selCount === 0}>
+              清理已选 {selCount} 项
             </Button>
           </div>
         </div>

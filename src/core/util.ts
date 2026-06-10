@@ -63,6 +63,28 @@ export function readDirents(p: string): { name: string; isDir: boolean; isSymlin
 }
 
 /**
+ * Read up to `max` bytes from the head of a file safely (never follows symlinks,
+ * never throws). Unlike readTextSafe this does NOT refuse large files — it reads a
+ * prefix — so it suits counting references in big session transcripts without
+ * loading them whole.
+ */
+export function readHeadSafe(p: string, max = MAX_TEXT_READ): string | null {
+  const st = statSafe(p);
+  if (!st || st.isDir || st.isSymlink) return null;
+  let fd: number | null = null;
+  try {
+    fd = fs.openSync(p, "r");
+    const buf = Buffer.alloc(Math.min(st.size, max));
+    const n = fs.readSync(fd, buf, 0, buf.length, 0);
+    return buf.subarray(0, n).toString("utf8");
+  } catch {
+    return null;
+  } finally {
+    if (fd !== null) fs.closeSync(fd);
+  }
+}
+
+/**
  * Read a small text file safely. Refuses to read files larger than MAX_TEXT_READ
  * and never follows symlinks (avoids being redirected to secrets/large transcripts).
  */

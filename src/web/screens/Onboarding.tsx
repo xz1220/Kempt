@@ -27,7 +27,7 @@ export function Onboarding({
           </h1>
           <p style={{ fontSize: "1.02rem", color: "var(--muted)", maxWidth: 520, margin: "0 auto" }}>
             Kempt 只读地看一眼本机配置,<b style={{ color: "var(--text)", fontWeight: 600 }}>绝不改动、绝不上传</b>
-            。选好要体检的 Runtime,就能开始。
+            。检测到的 Runtime 会自动纳入体检,之后可在设置里开关。
           </p>
         </div>
 
@@ -85,7 +85,9 @@ export function Onboarding({
             开始体检
           </Button>
           <div style={{ marginTop: 14, fontFamily: "var(--mono)", fontSize: ".72rem", color: "var(--faint)" }}>
-            检测到 {runtimes.filter((r) => r.detected).length} 个 Runtime · {projectCount} 个项目
+            {runtimes.some((r) => r.detected)
+              ? `检测到 ${runtimes.filter((r) => r.detected).length} 个 Runtime · ${projectCount} 个项目`
+              : "未检测到 Claude Code 或 Codex —— 仍可进入,装好后再扫一遍。"}
           </div>
         </div>
       </div>

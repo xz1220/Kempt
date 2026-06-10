@@ -1,7 +1,7 @@
 import { describe, it, expect } from "vitest";
 import { render, screen, fireEvent } from "@testing-library/react";
 import { Button, Toggle, ScoreRing } from "../../src/web/components/ui";
-import { DimensionCard } from "../../src/web/components/blocks";
+import { IssueRow } from "../../src/web/components/blocks";
 import type { DimensionResult } from "../../src/core/types";
 
 describe("web components", () => {
@@ -32,7 +32,7 @@ describe("web components", () => {
     expect(value).toBe(false);
   });
 
-  it("DimensionCard shows the metric and fires onFix", () => {
+  it("IssueRow (report tree) shows the metric + tag and fires onFix", () => {
     let fixed = false;
     const d: DimensionResult = {
       dimension: "tools",
@@ -43,9 +43,11 @@ describe("web components", () => {
       findingCount: 31,
       findingIds: [],
     };
-    render(<DimensionCard d={d} onFix={() => (fixed = true)} />);
+    render(<IssueRow d={d} onFix={() => (fixed = true)} />);
     expect(screen.getByText("31")).toBeTruthy();
-    fireEvent.click(screen.getByText(/收拾/));
+    // long-strip tag carries the count, not a giant bento card
+    expect(screen.getByText(/注意 · 31 项/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: /看详情/ }));
     expect(fixed).toBe(true);
   });
 

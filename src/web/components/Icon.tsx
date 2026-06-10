@@ -36,6 +36,13 @@ const PATHS: Record<string, React.ReactNode> = {
       <path d="M3 13a9 9 0 1 0 3-7.7L3 8" />
     </>
   ),
+  history: (
+    <>
+      <path d="M3 3v5h5" />
+      <path d="M3.05 13A9 9 0 1 0 6 5.3L3 8" />
+      <path d="M12 7v5l4 2" />
+    </>
+  ),
   refresh: (
     <>
       <path d="M21 12a9 9 0 1 1-3-6.7L21 8" />

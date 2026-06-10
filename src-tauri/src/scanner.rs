@@ -52,6 +52,16 @@ pub struct RawDirective {
     pub text: String,
 }
 
+/// Transcript-reference stats for one named item. Counts only — never content.
+pub struct RefStats {
+    /// Word-boundary mentions across recent transcripts (MemoryOS N_visit).
+    pub count: u64,
+    /// Distinct transcript files mentioning it (MemoryOS L_interaction).
+    pub sessions: u64,
+    /// mtime of the newest mentioning transcript (proxy for "last actually used").
+    pub last_seen_ms: f64,
+}
+
 pub struct RawScan {
     pub runtimes: Vec<RuntimeInfo>,
     pub project_count: i64,
@@ -60,7 +70,56 @@ pub struct RawScan {
     pub sessions: Vec<RawSession>,
     pub junk: Vec<RawJunk>,
     pub directives: Vec<RawDirective>,
+    /// Skill-name → usage evidence from recent session transcripts (read-only, capped).
+    pub skill_refs: HashMap<String, RefStats>,
     pub errors: Vec<String>,
+}
+
+// Usage-evidence pass caps: bounded work, and transcript content is never stored.
+const REF_SCAN_MAX_FILES: usize = 20;
+const REF_SCAN_MAX_AGE_DAYS: f64 = 30.0;
+const REF_SCAN_HEAD_BYTES: u64 = 512 * 1024;
+
+/// Count word-boundary mentions of each skill name in the newest recent transcripts —
+/// the "was it actually used?" signal behind the heat score (mirrors scanner.ts).
+fn scan_skill_refs(sessions: &[RawSession], skills: &[RawSkill], now: f64) -> HashMap<String, RefStats> {
+    let mut out: HashMap<String, RefStats> = HashMap::new();
+    if skills.is_empty() {
+        return out;
+    }
+    let mut recent: Vec<&RawSession> = sessions
+        .iter()
+        .filter(|s| age_days(s.mtime_ms, now) <= REF_SCAN_MAX_AGE_DAYS)
+        .collect();
+    recent.sort_by(|a, b| b.mtime_ms.partial_cmp(&a.mtime_ms).unwrap_or(std::cmp::Ordering::Equal));
+    recent.truncate(REF_SCAN_MAX_FILES);
+    if recent.is_empty() {
+        return out;
+    }
+    let patterns: Vec<(String, Regex)> = skills
+        .iter()
+        .filter_map(|s| {
+            Regex::new(&format!(r"(?:^|[^\w-]){}(?:[^\w-]|$)", regex::escape(&s.name)))
+                .ok()
+                .map(|re| (s.name.clone(), re))
+        })
+        .collect();
+    for sess in recent {
+        let Some(head) = read_head_safe(&sess.path, REF_SCAN_HEAD_BYTES) else { continue };
+        for (name, re) in &patterns {
+            let hits = re.find_iter(&head).count() as u64;
+            if hits == 0 {
+                continue;
+            }
+            let e = out.entry(name.clone()).or_insert(RefStats { count: 0, sessions: 0, last_seen_ms: 0.0 });
+            e.count += hits;
+            e.sessions += 1;
+            if sess.mtime_ms > e.last_seen_ms {
+                e.last_seen_ms = sess.mtime_ms;
+            }
+        }
+    }
+    out
 }
 
 fn ref_regex() -> &'static Regex {
@@ -390,5 +449,6 @@ pub fn scan(env: &KemptEnv) -> RawScan {
     let junk = scan_junk(env);
     let directives = scan_directives(env);
     let runtimes = detect_runtimes(env, &skills, &memories, &sessions);
-    RawScan { runtimes, project_count, skills, memories, sessions, junk, directives, errors: Vec::new() }
+    let skill_refs = scan_skill_refs(&sessions, &skills, crate::util::now_ms());
+    RawScan { runtimes, project_count, skills, memories, sessions, junk, directives, skill_refs, errors: Vec::new() }
 }

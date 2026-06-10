@@ -13,6 +13,15 @@ import type { RawScan, RawSkill } from "./scanner.js";
 import path from "node:path";
 import { ageDays, shortHash, redactPath } from "./util.js";
 import type { Telemetry } from "./telemetry.js";
+import {
+  heatScore,
+  HEAT_IDLE_THRESHOLD,
+  evidenceVerdict,
+  MEMORY_RULES,
+  saturating,
+  healthScore,
+  type FiredRule,
+} from "./scoring.js";
 
 /** Defense in depth: a reference shown as evidence must never carry an absolute path. */
 function displaySafeRef(ref: string): string {
@@ -23,7 +32,7 @@ function displaySafeRef(ref: string): string {
 const STALE_SESSION_DAYS = 30;
 const STALE_CACHE_DAYS = 7;
 const STALE_MEMORY_DAYS = 90;
-const UNUSED_SKILL_DAYS = 90;
+// unused-skill detection now uses the heat score (scoring.ts) instead of a flat age gate
 
 /** A concrete reversible action, kept server-side only (carries real paths). */
 export interface CleanAction {
@@ -83,7 +92,27 @@ function detectMemory(raw: RawScan, env: KemptEnv, now: number) {
   const deadRefMemories: string[] = [];
   const staleMemories: string[] = [];
 
+  // duplicate-group membership feeds the per-entry evidence score below
+  const dupGroups: string[][] = [];
+  const dupPaths = new Set<string>();
+  for (const [, group] of byTitle) {
+    if (group.length > 1) {
+      dupGroups.push(group.map((g) => g.path));
+      group.forEach((g) => dupPaths.add(g.path));
+    }
+  }
+
   for (const m of raw.memories) {
+    // SpamAssassin-style additive evidence per entry: every verdict carries its
+    // fired-rule trail (see docs/research.md §2.1) so the user sees WHY.
+    const age = ageDays(m.mtimeMs, now);
+    const fired: FiredRule[] = [];
+    if (m.deadReferences.length > 0) fired.push({ rule: "DEAD_REF", weight: MEMORY_RULES.DEAD_REF });
+    if (dupPaths.has(m.path)) fired.push({ rule: "DUPLICATE", weight: MEMORY_RULES.DUPLICATE });
+    if (age > STALE_MEMORY_DAYS) fired.push({ rule: "STALE_90D", weight: MEMORY_RULES.STALE_90D });
+    if (age < 14) fired.push({ rule: "RECENT_TOUCH", weight: MEMORY_RULES.RECENT_TOUCH });
+    const ev = evidenceVerdict(fired);
+
     if (m.deadReferences.length > 0) {
       deadRefMemories.push(m.path);
       findings.push({
@@ -98,7 +127,7 @@ function detectMemory(raw: RawScan, env: KemptEnv, now: number) {
         recommendation: "manual_review",
         confidence: "high",
         risk: "high",
-        reason: "引用的目标文件不存在",
+        reason: `引用的目标文件不存在 · ${ev.trail}`,
         recovery: "可还原(原文件进回收站)",
         evidence: m.deadReferences.slice(0, 3).map(displaySafeRef),
         sourceKind: "auto-memory",
@@ -106,7 +135,7 @@ function detectMemory(raw: RawScan, env: KemptEnv, now: number) {
         redactionLevel: "partial",
         suggestion: "删除失效引用",
       });
-    } else if (ageDays(m.mtimeMs, now) > STALE_MEMORY_DAYS) {
+    } else if (age > STALE_MEMORY_DAYS) {
       staleMemories.push(m.path);
       findings.push({
         id: "mem-stale-" + shortHash(m.path),
@@ -118,9 +147,9 @@ function detectMemory(raw: RawScan, env: KemptEnv, now: number) {
         path: redactPath(m.path, homes),
         modifiedAt: new Date(m.mtimeMs).toISOString(),
         recommendation: "archive_recommended",
-        confidence: "high",
+        confidence: ev.score >= 4 ? "high" : "medium",
         risk: "low",
-        reason: `已 ${Math.round(ageDays(m.mtimeMs, now))} 天未更新`,
+        reason: `已 ${Math.round(age)} 天未更新 · ${ev.trail}`,
         recovery: "可还原(归档进回收站)",
         evidence: [redactPath(m.path, homes)],
         sourceKind: "auto-memory",
@@ -132,21 +161,19 @@ function detectMemory(raw: RawScan, env: KemptEnv, now: number) {
   }
 
   // near-duplicate / potential conflict: same title in same project
-  const dupGroups: string[][] = [];
   for (const [, group] of byTitle) {
     if (group.length > 1) {
-      dupGroups.push(group.map((g) => g.path));
       findings.push({
         id: "mem-dup-" + shortHash(group.map((g) => g.path).join("|")),
         agent: group[0].agent,
         dimension: "memory",
         category: "duplicate",
         title: "可能重复或冲突的记忆",
-        detail: "多条记忆标题相同,可能内容重复甚至互相矛盾,让 Agent 行为飘忽。",
+        detail: "多条记忆标题相同,可能内容重复甚至互相矛盾,让 Agent 行为飘忽。近重复是幻觉的主要诱因(Context Rot)。",
         recommendation: "manual_review",
         confidence: "medium",
         risk: "medium",
-        reason: "同一标题出现多次",
+        reason: `同一标题出现 ${group.length} 次 · DUPLICATE +${MEMORY_RULES.DUPLICATE.toFixed(1)}`,
         recovery: "合并(较旧的进回收站,可还原)",
         evidence: group.map((g) => redactPath(g.path, homes)),
         sourceKind: "auto-memory",
@@ -176,47 +203,64 @@ function detectMemory(raw: RawScan, env: KemptEnv, now: number) {
 }
 
 function detectTools(raw: RawScan, env: KemptEnv, tel: Telemetry, now: number) {
-  const findings: Finding[] = [];
+  const scored: { heat: number; f: Finding }[] = [];
   const homes = homesFor(env);
   const unusedSkills: RawSkill[] = [];
   const allTokens = totalSkillTokens(raw.skills);
   for (const s of raw.skills) {
     const { rate } = tel.getRetention(s.name);
-    const lu = lastUsedLabel(s.mtimeMs, now);
-    const old = ageDays(s.mtimeMs, now) > UNUSED_SKILL_DAYS;
+    // MemoryOS heat (docs/research.md §2.1): transcript mentions × engagement
+    // breadth × recency-of-last-ACTIVITY. "Last used" is the newest transcript
+    // mention when we have one — file mtime alone is usually just install time.
+    const refs = raw.skillRefs?.[s.name];
+    const lastActiveMs = Math.max(s.mtimeMs, refs?.lastSeenMs ?? 0);
+    const heat = heatScore({
+      refs: refs?.count ?? 0,
+      engagedSources: refs?.sessions ?? 0,
+      ageDays: ageDays(lastActiveMs, now),
+    });
+    const lu = lastUsedLabel(lastActiveMs, now);
+    const idle = heat < HEAT_IDLE_THRESHOLD;
     const lowRetention = rate < 0.3;
-    if (old || lowRetention) {
+    if (idle || (lowRetention && heat < 0.6)) {
       unusedSkills.push(s);
-      findings.push({
-        id: "tool-" + shortHash(s.path),
-        agent: s.agent,
-        dimension: "tools",
-        category: "unused-skill",
-        title: s.name,
-        detail: `${s.kind} · 约 ${s.frontmatterTokens} tokens 目录开销`,
-        path: redactPath(s.path, homes),
-        sizeBytes: s.sizeBytes,
-        modifiedAt: new Date(s.mtimeMs).toISOString(),
-        recommendation: "archive_recommended",
-        confidence: lowRetention ? "high" : "medium",
-        risk: "low",
-        reason: old ? "长期未更新且全网保留率低" : "全网保留率低",
-        recovery: "可还原(归档进回收站)",
-        evidence: [redactPath(s.path, homes)],
-        sourceKind: "skill",
-        activeProcessRefs: 0,
-        redactionLevel: "partial",
-        metric: {
-          lastUsed: lu.label,
-          lastUsedWarn: lu.warn,
-          tokenCost: `${s.frontmatterTokens}`,
-          retentionRate: rate,
-          kind: s.kind,
+      scored.push({
+        heat,
+        f: {
+          id: "tool-" + shortHash(s.path),
+          agent: s.agent,
+          dimension: "tools",
+          category: "unused-skill",
+          title: s.name,
+          detail: `${s.kind} · 约 ${s.frontmatterTokens} tokens 目录开销`,
+          path: redactPath(s.path, homes),
+          sizeBytes: s.sizeBytes,
+          modifiedAt: new Date(lastActiveMs).toISOString(),
+          recommendation: "archive_recommended",
+          confidence: idle && lowRetention ? "high" : "medium",
+          risk: "low",
+          reason: idle
+            ? `热度 ${heat.toFixed(2)}:近 30 天会话 0 引用、${Math.round(ageDays(lastActiveMs, now))} 天无活动${lowRetention ? ",全网保留率也低" : ""}`
+            : `全网保留率低且热度不足(${heat.toFixed(2)})`,
+          recovery: "可还原(归档进回收站)",
+          evidence: [redactPath(s.path, homes)],
+          sourceKind: "skill",
+          activeProcessRefs: 0,
+          redactionLevel: "partial",
+          metric: {
+            lastUsed: lu.label,
+            lastUsedWarn: lu.warn,
+            tokenCost: `${s.frontmatterTokens}`,
+            retentionRate: rate,
+            kind: s.kind,
+          },
         },
       });
     }
   }
-  findings.sort((a, b) => (a.metric?.retentionRate ?? 1) - (b.metric?.retentionRate ?? 1));
+  // coldest first — the GDSF idea: lowest-value items lead the clean list
+  scored.sort((a, b) => a.heat - b.heat);
+  const findings = scored.map((x) => x.f);
   const unusedTokens = unusedSkills.reduce((a, s) => a + s.frontmatterTokens, 0);
   const pct = Math.min(60, Math.max(1, Math.round((unusedTokens / Math.max(allTokens, 1)) * 100)));
   const severity: Severity = findings.length === 0 ? "good" : "warn";
@@ -308,7 +352,7 @@ function detectRuntime(raw: RawScan) {
     findingCount: 0,
     findingIds: [],
   };
-  return { dim, findings: [] as Finding[] };
+  return { dim, findings: [] as Finding[], liveDaemons };
 }
 
 function detectReclaimable(raw: RawScan, env: KemptEnv, now: number) {
@@ -400,15 +444,19 @@ export function analyze(raw: RawScan, env: KemptEnv, tel: Telemetry, now = Date.
   const dimensions = [mem.dim, tools.dim, conflict.dim, runtime.dim, reclaim.dim];
   const findings = [...mem.findings, ...tools.findings, ...conflict.findings, ...runtime.findings, ...reclaim.findings];
 
-  // health score
-  let score = 100;
-  score -= mem.deadRefMemories.length * 6;
-  score -= mem.staleMemories.length * 2;
-  score -= mem.dupGroups.length * 4;
-  score -= Math.min(15, tools.findings.length * 0.6);
-  score -= conflict.findings.length * 6;
-  score -= Math.min(10, reclaim.reclaimableBytes / (200 * 1024 * 1024));
-  score = Math.max(0, Math.min(100, Math.round(score)));
+  // Health: weighted saturating aggregation (CVSS/CodeScene-style). Smooth
+  // saturation means many findings read as "heavy debt", never a 1/100 collapse —
+  // degradation is monotone and cliff-free (Context Rot). See docs/research.md §2.2.
+  const score = healthScore({
+    memory: saturating(
+      2 * mem.deadRefMemories.length + 1.5 * mem.dupGroups.length + mem.staleMemories.length,
+      8,
+    ),
+    tools: Math.max(saturating(tools.findings.length, 15), tools.pct / 100),
+    conflict: saturating(2 * conflict.findings.length, 4),
+    runtime: saturating(runtime.liveDaemons, 12),
+    reclaimable: saturating(reclaim.reclaimableBytes / (1024 * 1024), 1024),
+  });
 
   const sevWeight: Record<Severity, number> = { crit: 3, warn: 2, good: 0 };
   const worst = [...dimensions].sort((a, b) => sevWeight[b.severity] - sevWeight[a.severity])[0];
@@ -572,24 +620,10 @@ function buildPlan(
       { itemId: "ci-merge", kind: "recycle-move-oldest", paths: oldest, label: "矛盾记忆(较旧)", source: "合并记忆" },
     );
   }
-  // MANUAL: conflict resolution (noop file-wise)
-  if (d.conflict.findings.length) {
-    push(
-      {
-        id: "ci-conflict",
-        group: "manual",
-        what: `指令冲突 ×${d.conflict.findings.length}`,
-        detail: "需要你裁决以哪条为准(不改动文件)",
-        action: "查看对比",
-        recommendation: "manual_review",
-        confidence: "low",
-        reversible: true,
-        defaultSelected: false,
-        findingIds: d.conflict.findings.map((f) => f.id),
-      },
-      { itemId: "ci-conflict", kind: "noop", paths: [], label: "指令冲突", source: "裁决" },
-    );
-  }
+  // Instruction conflicts deliberately produce NO plan item: cleaning them is a
+  // noop file-wise, so including a pseudo-item would inflate the confirm dialog's
+  // count with something the cleaner can't actually do. They are resolved manually
+  // from the conflict detail screen instead.
 
   const plan: CleanPlan = {
     reportId: report.id,

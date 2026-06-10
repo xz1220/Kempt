@@ -5,6 +5,7 @@ import {
   statSafe,
   readDirents,
   readTextSafe,
+  readHeadSafe,
   walkFiles,
   ageDays,
   pidAlive,
@@ -61,6 +62,16 @@ export interface RawDirective {
   text: string;
 }
 
+/** Transcript-reference stats for one named item (skill/command). Counts only — never content. */
+export interface RefStats {
+  /** Word-boundary mentions across recent transcripts (MemoryOS N_visit). */
+  count: number;
+  /** Distinct transcript files mentioning it (MemoryOS L_interaction). */
+  sessions: number;
+  /** mtime of the newest mentioning transcript (proxy for "last actually used"). */
+  lastSeenMs: number;
+}
+
 export interface RawScan {
   runtimes: RuntimeInfo[];
   projectCount: number;
@@ -69,6 +80,8 @@ export interface RawScan {
   sessions: RawSession[];
   junk: RawJunk[];
   directives: RawDirective[];
+  /** Skill-name → usage evidence from recent session transcripts (read-only, capped). */
+  skillRefs: Record<string, RefStats>;
   errors: string[];
 }
 
@@ -204,6 +217,51 @@ function scanSessions(dirs: { agent: Agent; dir: string }[]): RawSession[] {
   return out;
 }
 
+// Usage-evidence pass: cap how much transcript text we look at so scans stay fast
+// and bounded. We only COUNT name mentions — transcript content is never stored,
+// surfaced, or sent anywhere.
+const REF_SCAN_MAX_FILES = 20;
+const REF_SCAN_MAX_AGE_DAYS = 30;
+const REF_SCAN_HEAD_BYTES = 512 * 1024;
+
+function escapeRe(s: string): string {
+  return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+/**
+ * Count word-boundary mentions of each skill/command name in the newest recent
+ * transcripts. This is the "was it actually used?" signal behind the heat score
+ * (MemoryOS N_visit / L_interaction) — far more honest than file mtime, which is
+ * usually just the install time.
+ */
+function scanSkillRefs(sessions: RawSession[], skills: RawSkill[], now: number): Record<string, RefStats> {
+  const out: Record<string, RefStats> = {};
+  if (!skills.length) return out;
+  const recent = sessions
+    .filter((s) => ageDays(s.mtimeMs, now) <= REF_SCAN_MAX_AGE_DAYS)
+    .sort((a, b) => b.mtimeMs - a.mtimeMs)
+    .slice(0, REF_SCAN_MAX_FILES);
+  if (!recent.length) return out;
+  const patterns = skills.map((s) => ({
+    name: s.name,
+    re: new RegExp(`(?:^|[^\\w-])${escapeRe(s.name)}(?:[^\\w-]|$)`, "g"),
+  }));
+  for (const sess of recent) {
+    const head = readHeadSafe(sess.path, REF_SCAN_HEAD_BYTES);
+    if (!head) continue;
+    for (const p of patterns) {
+      const hits = head.match(p.re)?.length ?? 0;
+      if (!hits) continue;
+      const cur = out[p.name] ?? { count: 0, sessions: 0, lastSeenMs: 0 };
+      cur.count += hits;
+      cur.sessions += 1;
+      cur.lastSeenMs = Math.max(cur.lastSeenMs, sess.mtimeMs);
+      out[p.name] = cur;
+    }
+  }
+  return out;
+}
+
 function scanJunk(env: KemptEnv, errors: string[]): RawJunk[] {
   const out: RawJunk[] = [];
   const add = (agent: Agent, kind: string, label: string, st: SafeStat, pa?: boolean) =>
@@ -324,7 +382,8 @@ export function scan(env: KemptEnv): RawScan {
   const junk = scanJunk(env, errors);
   const directives = scanDirectives(env);
   const runtimes = detectRuntimes(env, skills, memories, sessions);
-  return { runtimes, projectCount, skills, memories, sessions, junk, directives, errors };
+  const skillRefs = scanSkillRefs(sessions, skills, Date.now());
+  return { runtimes, projectCount, skills, memories, sessions, junk, directives, skillRefs, errors };
 }
 
 export { ageDays };

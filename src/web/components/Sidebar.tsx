@@ -1,12 +1,12 @@
 import { Icon } from "./Icon";
 import type { RuntimeInfo } from "../../core/types";
 
-export type NavKey = "home" | "report" | "clean" | "settings";
+export type NavKey = "home" | "report" | "history" | "settings";
 
 const NAV: { key: NavKey; label: string; icon: string }[] = [
   { key: "home", label: "体检", icon: "home" },
   { key: "report", label: "报告", icon: "report" },
-  { key: "clean", label: "清理", icon: "clean" },
+  { key: "history", label: "历史", icon: "history" },
   { key: "settings", label: "设置", icon: "settings" },
 ];
 
@@ -14,13 +14,11 @@ export function Sidebar({
   active,
   onNavigate,
   runtimes,
-  cleanBadge,
   projectCount = 0,
 }: {
   active: NavKey;
   onNavigate: (k: NavKey) => void;
   runtimes: RuntimeInfo[];
-  cleanBadge?: number;
   projectCount?: number;
 }) {
   const detected = runtimes.filter((r) => r.detected);
@@ -47,7 +45,6 @@ export function Sidebar({
           >
             <Icon name={n.icon} />
             {n.label}
-            {n.key === "clean" && cleanBadge ? <span className="bdg">{cleanBadge}</span> : null}
           </a>
         ))}
       </nav>

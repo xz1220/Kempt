@@ -12,12 +12,19 @@ export interface KemptEnv {
   /** Kempt's own writable data dir (reports, recycle bin, settings, telemetry). */
   dataDir: string;
   appVersion: string;
+  /**
+   * Pace between scan progress steps (ms). The raw scan is near-instant; the GUI
+   * paces the five checks so the user can see what was inspected. Tests and the
+   * CLI set 0 to skip the theater.
+   */
+  scanStepDelayMs: number;
 }
 
 export interface EnvOverrides {
   claudeHome?: string;
   codexHome?: string;
   dataDir?: string;
+  scanStepDelayMs?: number;
 }
 
 /**
@@ -31,5 +38,8 @@ export function resolveEnv(overrides: EnvOverrides = {}): KemptEnv {
     codexHome: overrides.codexHome ?? process.env.CODEX_HOME ?? path.join(home, ".codex"),
     dataDir: overrides.dataDir ?? process.env.KEMPT_DATA_DIR ?? path.join(home, ".kempt"),
     appVersion: APP_VERSION,
+    scanStepDelayMs:
+      overrides.scanStepDelayMs ??
+      (process.env.KEMPT_SCAN_STEP_MS !== undefined ? Number(process.env.KEMPT_SCAN_STEP_MS) : 620),
   };
 }
