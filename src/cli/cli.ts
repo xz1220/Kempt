@@ -78,6 +78,7 @@ const T = {
     scanning: "扫描中(只读)…",
     findings: "项发现",
     reclaimable: "可回收",
+    topFindings: "重点发现",
     nextHint: "下一步:kempt plan 查看清理计划,kempt clean --yes 一键清理。",
     settingsHeader: "设置",
     unknownCommand: (c: string) => `未知命令:${c}(kempt help 查看用法)`,
@@ -108,6 +109,7 @@ const T = {
     scanning: "Scanning (read-only)…",
     findings: "findings",
     reclaimable: "reclaimable",
+    topFindings: "Top findings",
     nextHint: "Next: `kempt plan` to inspect, `kempt clean --yes` to clean.",
     settingsHeader: "Settings",
     unknownCommand: (c: string) => `Unknown command: ${c} (see \`kempt help\`)`,
@@ -302,6 +304,21 @@ export async function runCli(
       const metric = `${d.metricValue}${d.metricUnit ?? ""}`;
       const line = `  ${sevColor(d.severity, "●")} ${padE(dimName(d), wName + 2)} ${sevColor(d.severity, padE(sev, 4))} ${metric.padStart(6)}  ${dim(lang === "zh" ? d.summary : `${d.findingCount} ${t.findings}`)}`;
       out(line);
+    }
+    // Top findings — the receipts. Sorted by size then severity so the user sees
+    // exactly WHAT the debt is and WHERE, not just five rollup numbers.
+    const top = [...report.findings]
+      .sort((a, b) => (b.sizeBytes ?? 0) - (a.sizeBytes ?? 0))
+      .slice(0, 6);
+    if (top.length) {
+      out("");
+      out(`  ${bold(t.topFindings)}`);
+      for (const f of top) {
+        const size = f.sizeBytes ? c("36", fmtBytes(f.sizeBytes).padStart(8)) : "".padStart(8);
+        out(`  ${size}  ${f.title}${f.path ? dim("  " + f.path) : ""}`);
+        const why = f.evidence.length ? f.evidence[0] : f.reason;
+        if (why) out(`            ${dim(why.slice(0, 96))}`);
+      }
     }
     out("");
     out(
