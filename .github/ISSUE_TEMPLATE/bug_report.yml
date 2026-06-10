@@ -1,0 +1,40 @@
+name: 🐛 Bug report
+description: Something broke, scanned wrong, or cleaned wrong · 报个 bug
+labels: [bug]
+body:
+  - type: dropdown
+    id: surface
+    attributes:
+      label: Surface · 入口
+      options:
+        - Desktop app (Tauri)
+        - CLI (kempt …)
+        - Agent skill (kempt-checkup / kempt-clean)
+        - Engine / API
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened · 发生了什么
+      description: Include the exact command / click path and what you expected instead.
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: Reproduction · 复现步骤
+      placeholder: |
+        1. kempt scan
+        2. …
+  - type: input
+    id: version
+    attributes:
+      label: Version & OS
+      placeholder: kempt 0.1.0 · macOS 15.2 · Claude Code 2.x / Codex …
+  - type: checkboxes
+    id: safety
+    attributes:
+      label: Safety impact
+      options:
+        - label: This bug touched files it should not have (read secrets / escaped agent homes / hard-deleted) — if checked, please email instead of posting details publicly.

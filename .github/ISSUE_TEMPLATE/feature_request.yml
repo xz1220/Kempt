@@ -1,0 +1,20 @@
+name: ✨ Feature request
+description: A new check, a new surface, a new runtime · 提个需求
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: The debt you're seeing · 你遇到的"agent 债"
+      description: What's piling up in your agent state that Kempt doesn't catch or clean yet?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed behavior · 期望的行为
+  - type: dropdown
+    id: runtime
+    attributes:
+      label: Runtime
+      options: [Claude Code, Codex, Both, Other (Cursor / Gemini CLI / Aider …)]

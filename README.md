@@ -1,65 +1,179 @@
+<div align="center">
+
+<img src="docs/assets/banner.png" alt="Kempt — keep your coding agents kempt" width="820" />
+
 # Kempt
 
-> Keep your agents kempt. — 让你的 AI Agent 看得见、收拾干净。
+**Keep your coding agents kempt.** The agent-debt scanner & reversible cleaner for
+[Claude Code](https://claude.com/claude-code) and [Codex](https://developers.openai.com/codex).
 
-Kempt 是给 Codex、Claude Code 等 AI coding agent 重度用户的本地桌面管家，专治"agent 债"——重度使用后在本地悄悄堆起、让 Agent 越来越慢越来越爱抽风却没人知道为什么的那堆东西：冲突的指令、被污染的记忆、重叠的 MCP 工具、杀不掉的常驻进程。它跨 Runtime、跨项目地把这些看不见的本地状态一次性显形，给你一份有观点的"Agent 债报告"——直接告诉你此刻哪里坏了、该怎么收拾，而不是再丢给你一堆历史记录和图表。
+[![CI](https://github.com/xz1220/Kempt/actions/workflows/ci.yml/badge.svg)](https://github.com/xz1220/Kempt/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-10b981.svg)](LICENSE)
+[![Platform](https://img.shields.io/badge/platform-macOS-111.svg?logo=apple)](https://github.com/xz1220/Kempt/releases)
+[![Node](https://img.shields.io/badge/node-%E2%89%A520-339933.svg?logo=node.js&logoColor=white)](package.json)
+[![Tauri](https://img.shields.io/badge/desktop-Tauri%202-FFC131.svg?logo=tauri&logoColor=white)](src-tauri/)
+[![PRs Welcome](https://img.shields.io/badge/PRs-welcome-34d399.svg)](CONTRIBUTING.md)
 
-## 什么是 agent 债
+**English** · [简体中文](README.zh-CN.md)
 
-你快速拼凑一套 Agent 配置却从不清理，时间一长：系统提示互相冲突、记忆被污染、工具重叠、进程杀不干净。几个月后 Agent 开始做奇怪的事，没人知道为什么。这些看不见的本地残留就是 agent 债。
+</div>
 
-## Kempt 怎么做
+---
 
-把全机的 agent 债按维度显形，每一项都告诉你"为什么是问题"和"怎么收拾"：
+Use Claude Code or Codex heavily for a few months and your agent quietly gets **slower,
+moodier, and weirder** — and nobody can tell you why. The cause is **agent debt**: stale
+memories that get re-read every session, skills you installed once and never used (each
+one eats context budget), instructions that contradict each other across runtimes, and
+gigabytes of dead sessions and caches.
 
-- **指令冲突** —— CLAUDE.md / AGENTS.md / skills / hooks 互相打架的规则。
-- **记忆污染** —— 陈旧、自相矛盾、跨项目串味的记忆。
-- **工具重叠** —— 重复或闲置的 MCP、skills、命令，以及它们偷吃的上下文。
-- **常驻运行态** —— 杀不掉的 daemon、僵尸进程、吃内存的后台。
-- **可回收残留** —— 旧日志、缓存、归档候选 session 与磁盘占用。
+Kempt makes that invisible local state visible — then cleans it **reversibly**.
 
-设计铁律：**现在时、有观点、动作优先**——不是历史浏览器，不是一墙图表。
+<div align="center">
+<img src="docs/assets/screen-report.png" alt="Kempt agent-debt report with health score" width="780" />
+<br/><sub>One opinionated report: a 0–100 health score, the five debt dimensions ranked by severity, and a one-click reversible clean.</sub>
+</div>
 
-## 谁该用
+## Why Kempt
 
-每天重度使用 Codex、Claude Code（以及 Cursor、Gemini CLI、Aider 等）的开发者。首发优先支持 Codex 与 Claude Code，跨 Runtime 是核心差异化。
+- 🔍 **Read-only scan** of `~/.claude` and `~/.codex` — never modifies, never follows
+  symlinks, never reads secrets or active sessions.
+- 🧮 **Research-grounded scoring**, not vibes: a MemoryOS-style *heat score* decides
+  whether a skill is actually idle (transcript references, engagement breadth,
+  exponential recency decay — not just file age), SpamAssassin-style *additive evidence*
+  explains every memory verdict with a visible rule trail, and the health score uses
+  CVSS/CodeScene-style saturating aggregation so it never panics to 1/100.
+  The papers and formulas live in [docs/research.md](docs/research.md).
+- ♻️ **Everything is undoable.** Cleaned items go to a retention-windowed recycle bin;
+  one command (`kempt restore --last`) undoes the whole batch. The only hard delete is
+  an explicit `empty-recycle`.
+- 🔒 **Local-only.** No login, no upload, no cloud calls at scan time. Telemetry is
+  opt-in, counts-only, default **off**.
+- 🧰 **Three surfaces, one engine** — desktop app, CLI, and AI agent skills.
 
-## 原则
+## What it checks
 
-- 默认只读、默认 dry-run，本地完成、不上传。
-- 不碰密钥、活跃 session、未保存改动，或用户不理解的文件。
-- 跨 Runtime、第三方中立——第一方只会优化自家 Agent，Kempt 看全局。
+| Dimension | What piles up | Why it hurts your agent |
+|---|---|---|
+| 🧠 Memory pollution | Stale / duplicated / contradictory entries in `CLAUDE.md`, memory files | Re-read every session; near-duplicates are the #1 hallucination trigger ([Context Rot](https://www.trychroma.com/research/context-rot)) |
+| 🧰 Tool overlap | Skills / MCP servers / commands you never use | Every catalog entry eats context budget ([RAG-MCP](https://arxiv.org/abs/2505.03275)) |
+| ⚔️ Instruction conflict | Claude Code and Codex configs fighting each other | Conflicting instructions degrade output quality ([ConInstruct](https://arxiv.org/abs/2511.14342)) |
+| 👻 Runtime residue | Orphan daemons, dead PID files, leftover locks | Background cost, startup weirdness |
+| 🗑 Reclaimable junk | Old sessions, caches, logs | Pure disk waste — safely recyclable |
 
-## 状态
+## Three ways to use it
 
-2026-06：定位收敛为 **Kempt / agent 债**，从"本地 Cleaner"转向"让黑盒 Agent 显形、给出有观点的 Agent 债报告"。
+### 1 · Desktop app
 
-- [产品定位](docs/positioning.md)
-
-## 开发与运行
-
-无登录、本地完成。引擎有两套等价实现:**TypeScript**(`src/core` + `src/server` Express,供 `npm run dev` / 测试 / Electron 用)与 **Rust**(`src-tauri/src`,axum 在随机 loopback 端口起服务、把构建好的前端 `include_dir!` 嵌进二进制)。前端 `src/web` 是同一份 React/Vite UI。**Tauri 是分发用的外壳**——`.app` 仅 5.0MB(Electron 约 98MB)。
+A calm, forensic macOS app (Tauri shell, **~5 MB**, with the engine ported to Rust).
 
 ```bash
-npm install
-npm run dev          # 开发:Vite UI(:5174)+ Express API(:8787)
-npm test             # 31 个 vitest(引擎 / HTTP / 会话令牌门 / 前端组件)
-npm run electron:dev # 桌面(Electron):构建 + 在窗口里跑(约 98MB)
-npx tauri dev        # 桌面(Tauri,推荐):Rust 引擎 + 嵌入式 UI
-npx tauri build      # 打包成 Kempt.app / .dmg(5.0MB / 3.0MB,输出到 src-tauri/target/release/bundle/)
-cd src-tauri && cargo test --lib   # 4 个 Rust 测试(五维扫描 / 回收可逆 / 埋点哈希 / 安全锁定)
+git clone https://github.com/xz1220/Kempt.git && cd Kempt
+npm install && npm run build
+npx tauri build   # → src-tauri/target/release/bundle/macos/Kempt.app (+ .dmg)
 ```
 
-**安全铁律**:默认只读、清理一律进回收站可还原(绝不硬删)、绝不读密钥/不跟符号链接(回收用 `real_is_within` 解析真实路径,符号链接父目录无法逃出 agent home);桌面 API 每次启动用会话令牌鉴权 + Host/Origin 精确校验(防 DNS rebinding);埋点 opt-in、公开 skill 真名/自定义 hash、绝不上传任何内容。
+<table>
+<tr>
+<td><img src="docs/assets/screen-onboarding.png" alt="Onboarding — detected runtimes"/></td>
+<td><img src="docs/assets/screen-scanning.png" alt="Scanning with per-check progress"/></td>
+</tr>
+<tr>
+<td><img src="docs/assets/screen-clean-confirm.png" alt="One-click clean confirmation with diff"/></td>
+<td><img src="docs/assets/screen-detail-memory.png" alt="Memory pollution detail with evidence"/></td>
+</tr>
+</table>
 
-**分发签名/公证(macOS)**:Tauri 默认产出 ad-hoc 签名包,可本机运行。要正式分发,准备好 Developer ID 证书后设以下环境变量再 `npx tauri build`,即自动签名 + 公证(`src-tauri/entitlements.plist` 已配好 hardened-runtime 所需的 JIT 权限,无需改配置;未设变量时构建照常出 ad-hoc 包):
+### 2 · CLI
+
+The same engine in your terminal — and in your cron jobs and CI.
+
+<div align="center">
+<img src="docs/assets/cli-report.png" alt="kempt scan terminal output" width="760" />
+</div>
 
 ```bash
-export APPLE_SIGNING_IDENTITY="Developer ID Application: 你的名字 (TEAMID)"
-export APPLE_ID="你的 Apple ID"            # 公证用
-export APPLE_PASSWORD="app 专用密码"        # App-Specific Password
-export APPLE_TEAM_ID="TEAMID"
-npx tauri build
+npm install && npm link     # installs the `kempt` command
+
+kempt scan                  # read-only scan → report (exit 3 with --fail-under <score>)
+kempt plan                  # what would be cleaned, grouped & sized
+kempt clean                 # dry run (default!) — add --yes to apply
+kempt restore --last        # undo the entire last batch
+kempt history               # recycle-bin batches, what's still undoable
+kempt settings set telemetry off
 ```
 
-**质量门**:代码经 **CodeX(严苛审查)↔ Claude Code(对抗复核 + 修复)** 的 Dynamic Workflow 反复校验——全栈一轮、Electron 一轮、Tauri/Rust 两轮,共修复 29 个真实缺陷;tsc / 31 vitest / 4 cargo 测试 / Tauri 构建全绿。
+Every command takes `--json` for scripting and `--lang zh|en` for the UI language.
+
+### 3 · AI agent skills
+
+Let your agent run its own checkup. Two [Claude Code skills](skills/) ship in `skills/`:
+
+```bash
+cp -r skills/kempt-checkup skills/kempt-clean ~/.claude/skills/
+```
+
+- **`kempt-checkup`** — read-only diagnosis: scans, explains the report in plain
+  language, never cleans.
+- **`kempt-clean`** — guided cleanup: dry-run first, asks for explicit confirmation,
+  always ends with the undo path. Hard rules forbid it from hard-deleting anything.
+
+Then just ask: *“why does my agent feel slow?”* or *“clean up my agent debt”.*
+
+## How the scoring works
+
+```mermaid
+graph LR
+  subgraph engine["One engine · two equivalent ports (TypeScript + Rust)"]
+    S["Scanner<br/>read-only, symlink-safe"] --> A["Analyzer<br/>heat · evidence · health"]
+    A --> P["Clean plan<br/>safe / manual groups"]
+    P --> C["Cleaner<br/>reversible moves"]
+    C --> R[("Recycle bin<br/>batch undo · retention")]
+  end
+  GUI["Desktop app<br/>(Tauri, 5 MB)"] --> engine
+  CLI["kempt CLI<br/>--json · --fail-under"] --> engine
+  SK["Agent skills<br/>kempt-checkup · kempt-clean"] --> CLI
+```
+
+- **Skill heat** `= ln(1+refs) + ln(1+sessions) + e^(−age/30d)` — [MemoryOS](https://arxiv.org/abs/2506.06326)'s
+  heat formula fed by *actual transcript references*, so a skill you used yesterday is
+  never flagged just because its file mtime is old. On a real machine this cut false
+  positives from 34 “unused” skills to 4.
+- **Memory evidence** — additive weighted rules (`DEAD_REF +2.5 · STALE_90D +1.5 → 4.0`)
+  with the fired-rule trail shown in the UI, SpamAssassin-style.
+- **Health score** — `100 × (1 − Σ wᵈ·sat(loadᵈ))` with per-dimension saturating curves;
+  weights favor what changes agent *behavior* (memory .30, conflict .25) over what
+  merely wastes resources.
+
+Full literature review, formulas, and the honesty statement about which constants are
+research-backed vs engineering judgment: **[docs/research.md](docs/research.md)**.
+
+## The safety contract
+
+1. **Scanner is read-only** — never modifies, never follows symlinks, never reads
+   `auth.json` / `secrets/` / keys.
+2. **Cleaning is reversible** — recycle bin with retention (7/30/90 days), batch undo,
+   no implicit hard deletes.
+3. **Local-only** — content never leaves your machine; desktop API binds loopback with
+   a per-launch session token + Host/Origin checks (anti-DNS-rebinding).
+4. **Agent homes only** — Kempt never touches paths outside `~/.claude`, `~/.codex`,
+   and its own `~/.kempt`.
+
+Validated by adversarial CodeX ↔ Claude review workflows (3 rounds, 29 real defects
+fixed before release) plus 70+ automated tests across both engine ports.
+
+## Development
+
+```bash
+npm install          # also builds the CLI (bin/kempt.mjs)
+npm run dev          # Vite UI :5174 + Express API :8787
+npm test             # vitest: engine / HTTP / CLI / skills / components
+npx tsc --noEmit
+cd src-tauri && cargo test --lib
+```
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) for the project layout and ground rules.
+中文 issue / PR 完全欢迎。
+
+## License
+
+[MIT](LICENSE) © 2026 danielxing
