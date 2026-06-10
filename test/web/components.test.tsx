@@ -60,3 +60,54 @@ describe("web components", () => {
     expect(screen.getByText("68")).toBeTruthy();
   });
 });
+
+import { Report } from "../../src/web/screens/Report";
+import type { ScanReport } from "../../src/core/types";
+
+describe("Report screen — the Improve promise", () => {
+  const base: ScanReport = {
+    id: "rpt-x",
+    startedAt: new Date().toISOString(),
+    finishedAt: new Date().toISOString(),
+    host: "h",
+    platform: "darwin",
+    appVersion: "0.1.0",
+    healthScore: 82,
+    verdict: "你的 Agent 有 2 处明显的债,正在变笨。",
+    worstDimension: "reclaimable",
+    runtimes: [
+      { agent: "claude-code", label: "Claude Code", detected: true, home: "~/.claude", counts: {} },
+    ],
+    dimensions: [
+      { dimension: "reclaimable", name: "可回收残留", severity: "warn", metricValue: "965", metricUnit: "MB", summary: "可回收", findingCount: 1, findingIds: [] },
+    ],
+    findings: [],
+    summary: {
+      reclaimableBytes: 311 * 1024 * 1024,
+      safeCount: 4,
+      manualCount: 1,
+      doNotTouchCount: 1,
+      totalFindings: 6,
+      projected: { healthAfter: 90, contextTokensSaved: 1200, bytesSaved: 311 * 1024 * 1024, findingsResolved: 4 },
+    },
+    errors: [],
+  };
+
+  it("shows projected health, bytes and tokens when there is something to gain", () => {
+    render(<Report report={base} onRescan={() => {}} onClean={() => {}} onDimension={() => {}} />);
+    const line = screen.getByText(/一键优化后预计/);
+    expect(line.textContent).toContain("82 → 90");
+    expect(line.textContent).toContain("311 MB");
+    expect(line.textContent).toContain("1200 tokens");
+  });
+
+  it("hides the promise when nothing would change", () => {
+    const clean: ScanReport = {
+      ...base,
+      healthScore: 100,
+      summary: { ...base.summary, reclaimableBytes: 0, safeCount: 0, projected: { healthAfter: 100, contextTokensSaved: 0, bytesSaved: 0, findingsResolved: 0 } },
+    };
+    render(<Report report={clean} onRescan={() => {}} onClean={() => {}} onDimension={() => {}} />);
+    expect(screen.queryByText(/一键优化后预计/)).toBeNull();
+  });
+});

@@ -56,6 +56,11 @@ export function Report({
         <div className="vbody">
           <h3>{report.verdict}</h3>
           <p>{verdictDetail(report)}</p>
+          {improveLine(report) && (
+            <p style={{ marginTop: 8, color: "var(--mint-deep)", fontWeight: 600 }}>
+              <Icon name="recycle" size={14} /> {improveLine(report)}
+            </p>
+          )}
         </div>
       </div>
 
@@ -78,13 +83,28 @@ export function Report({
   );
 }
 
+/** The Improve promise: what the one-click clean is expected to deliver. */
+function improveLine(report: ScanReport): string | null {
+  const p = report.summary.projected;
+  if (!p) return null;
+  const parts: string[] = [];
+  if (p.healthAfter > report.healthScore) parts.push(`健康度 ${report.healthScore} → ${p.healthAfter}`);
+  if (p.bytesSaved > 0) parts.push(`释放 ${humanBytes(p.bytesSaved)}`);
+  if (p.contextTokensSaved > 0) parts.push(`每会话省 ~${p.contextTokensSaved} tokens`);
+  if (!parts.length) return null;
+  return `一键优化后预计:${parts.join(" · ")}`;
+}
+
 function verdictDetail(report: ScanReport): string {
   const worst = report.dimensions.find((d) => d.dimension === report.worstDimension);
   const tools = report.dimensions.find((d) => d.dimension === "tools");
   const parts: string[] = [];
   if (worst) parts.push(`最严重是${worst.name}——${worst.summary}`);
-  if (tools && tools.severity !== "good") parts.push(`再清 ${tools.metricValue} 个没用过的技能`);
-  return parts.join(",") + "。";
+  // Mention tools only when it isn't already the headline, and quote its own
+  // summary — the findings there may be bloat, not "unused", so no hardcoded copy.
+  if (tools && tools.severity !== "good" && tools.dimension !== report.worstDimension)
+    parts.push(`另外${tools.name}:${tools.summary}`);
+  return parts.join(" ") + "";
 }
 
 function timeStr(d: Date): string {
