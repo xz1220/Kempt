@@ -631,6 +631,37 @@ export function analyze(raw: RawScan, env: KemptEnv, tel: Telemetry, now = Date.
   const manualCount = findings.filter((f) => f.recommendation === "manual_review").length;
   const doNotTouchCount = findings.filter((f) => f.recommendation === "do_not_touch").length;
 
+  // The "Improve" promise: project the health score as if the safe group were applied.
+  // Same formula, with the loads the one-click clean actually removes zeroed out:
+  // stale memories cleaned (dead-refs/dups stay manual), unused skills archived
+  // (bloated-skill junk stays manual), safe residue bytes gone (db bloat + skill
+  // junk debt remain). Conflicts and live daemons are untouched by design.
+  const healthAfter = healthScore({
+    memory: saturating(2 * mem.deadRefMemories.length + 1.5 * mem.dupGroups.length, 8),
+    tools: Math.max(
+      saturating(tools.findings.length - tools.unusedSkills.length, 15),
+      saturating(tools.skillJunkBytes / (1024 * 1024), 2048),
+    ),
+    conflict: saturating(2 * conflict.findings.length, 4),
+    runtime: saturating(runtime.liveDaemons, 12),
+    reclaimable: saturating((reclaim.totalDebtBytes - reclaim.reclaimableBytes) / (1024 * 1024), 1024),
+  });
+  // Deterministically-injected context the safe group stops paying for: every skill's
+  // frontmatter is read each session; each memory contributes an index line (~15 tokens).
+  const contextTokensSaved =
+    tools.unusedSkills.reduce((a, s) => a + s.frontmatterTokens, 0) + mem.staleMemories.length * 15;
+  const safeFindingIds = new Set(
+    findings
+      .filter((f) => f.recommendation === "safe_to_clean" || f.recommendation === "archive_recommended")
+      .map((f) => f.id),
+  );
+  const projected = {
+    healthAfter: Math.max(healthAfter, score),
+    contextTokensSaved,
+    bytesSaved: reclaim.reclaimableBytes,
+    findingsResolved: safeFindingIds.size,
+  };
+
   const id = `rpt-${shortHash(now + ":" + findings.map((f) => f.id).join(","))}`;
   const report: ScanReport = {
     id,
@@ -651,6 +682,7 @@ export function analyze(raw: RawScan, env: KemptEnv, tel: Telemetry, now = Date.
       manualCount,
       doNotTouchCount,
       totalFindings: findings.length,
+      projected,
     },
     errors: raw.errors,
   };

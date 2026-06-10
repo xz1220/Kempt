@@ -155,6 +155,22 @@ pub struct ReportSummary {
     pub manual_count: usize,
     pub do_not_touch_count: usize,
     pub total_findings: usize,
+    /// Projected effect of applying the safe group — the "Improve" promise on the report.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub projected: Option<Projected>,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct Projected {
+    /// Health score after the one-click clean (always >= current health).
+    pub health_after: i64,
+    /// Context tokens no longer injected per session (skill frontmatter + memory index lines).
+    pub context_tokens_saved: usize,
+    /// Bytes moved to the recycle bin by the safe group.
+    pub bytes_saved: u64,
+    /// Findings fully resolved by the safe group.
+    pub findings_resolved: usize,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]

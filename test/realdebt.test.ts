@@ -159,3 +159,37 @@ describe("skill bloat (node_modules inside a skill)", () => {
     expect(fs.existsSync(path.join(skillDir, "node_modules"))).toBe(false);
   });
 });
+
+describe("Improve projection (the one-click promise)", () => {
+  it("projects health ≥ current, with real bytes and token savings", () => {
+    const { report } = new Engine(fx.env).scanSync();
+    const p = report.summary.projected!;
+    expect(p).toBeTruthy();
+    expect(p.healthAfter).toBeGreaterThanOrEqual(report.healthScore);
+    expect(p.bytesSaved).toBe(report.summary.reclaimableBytes);
+    expect(p.contextTokensSaved).toBeGreaterThan(0); // unused skills + stale memory exist in fixture
+    expect(p.findingsResolved).toBeGreaterThan(0);
+  });
+
+  it("keeps the promise: actually cleaning the safe group reaches the projected health", () => {
+    const engine = new Engine(fx.env);
+    const { report, plan } = engine.scanSync();
+    const promised = report.summary.projected!.healthAfter;
+    engine.applyClean(report.id, plan.items.filter((i) => i.group === "safe").map((i) => i.id));
+    const after = engine.scanSync().report;
+    // the re-scan must deliver at least the promised health (manual debt may still
+    // hold it back from 100, but the promise itself must never overstate)
+    expect(after.healthScore).toBeGreaterThanOrEqual(promised);
+  });
+
+  it("a clean machine projects no change", () => {
+    // empty homes → nothing cleanable → projection equals current health
+    const tmp = fx.base + "/empty";
+    const envEmpty = { ...fx.env, claudeHome: tmp + "/claude", codexHome: tmp + "/codex", dataDir: tmp + "/kempt" };
+    const { report } = new Engine(envEmpty).scanSync();
+    const p = report.summary.projected!;
+    expect(p.healthAfter).toBe(report.healthScore);
+    expect(p.bytesSaved).toBe(0);
+    expect(p.contextTokensSaved).toBe(0);
+  });
+});

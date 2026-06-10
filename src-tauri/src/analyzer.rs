@@ -899,6 +899,33 @@ pub fn analyze(raw: &RawScan, env: &KemptEnv, tel: &Telemetry, now: f64) -> Anal
     let manual_count = findings.iter().filter(|f| f.recommendation == Recommendation::ManualReview).count();
     let do_not_touch_count = findings.iter().filter(|f| f.recommendation == Recommendation::DoNotTouch).count();
 
+    // The "Improve" promise: project the health score as if the safe group were applied
+    // (mirrors analyzer.ts — stale memories cleaned, unused skills archived, safe residue
+    // gone; manual debt, conflicts and live daemons untouched).
+    let health_after = health_score(&DimensionLoads {
+        memory: saturating(2.0 * mem.dead_ref_memories.len() as f64 + 1.5 * mem.dup_groups.len() as f64, 8.0),
+        tools: saturating((tools.findings.len() - tools.unused_skill_paths.len()) as f64, 15.0)
+            .max(saturating(tools.skill_junk_bytes as f64 / (1024.0 * 1024.0), 2048.0)),
+        conflict: saturating(2.0 * conflict.1.len() as f64, 4.0),
+        runtime: saturating(live_daemons as f64, 12.0),
+        reclaimable: saturating(
+            (reclaim.total_debt_bytes - reclaim.reclaimable_bytes) as f64 / (1024.0 * 1024.0),
+            1024.0,
+        ),
+    });
+    let unused_frontmatter_tokens: usize = tools
+        .unused_skill_paths
+        .iter()
+        .filter_map(|p| raw.skills.iter().find(|s| &s.path == p))
+        .map(|s| s.frontmatter_tokens)
+        .sum();
+    let projected = Projected {
+        health_after: health_after.max(score) as i64,
+        context_tokens_saved: unused_frontmatter_tokens + mem.stale_memories.len() * 15,
+        bytes_saved: reclaim.reclaimable_bytes,
+        findings_resolved: safe_count,
+    };
+
     let fid_join: String = findings.iter().map(|f| f.id.clone()).collect::<Vec<_>>().join(",");
     let id = format!("rpt-{}", short_hash(&format!("{now}:{fid_join}"), 10));
 
@@ -921,6 +948,7 @@ pub fn analyze(raw: &RawScan, env: &KemptEnv, tel: &Telemetry, now: f64) -> Anal
             manual_count,
             do_not_touch_count,
             total_findings: 0,
+            projected: Some(projected),
         },
         errors: raw.errors.clone(),
     };
@@ -1230,6 +1258,18 @@ mod tests {
         let action = r.actions.iter().find(|a| a.item_id == "ci-skill-junk").unwrap();
         assert_eq!(action.size_bytes, Some(180 * 1024 * 1024));
         assert!(action.paths.iter().all(|p| p.contains("node_modules")));
+    }
+
+    #[test]
+    fn improve_projection_promises_no_more_than_reachable() {
+        let td = tempfile::tempdir().unwrap();
+        let env = test_env(td.path());
+        let tel = Telemetry::new(&env);
+        let r = analyze(&synthetic_scan(&env), &env, &tel, crate::util::now_ms());
+        let p = r.report.summary.projected.as_ref().unwrap();
+        assert!(p.health_after >= r.report.health_score as i64);
+        assert_eq!(p.bytes_saved, r.report.summary.reclaimable_bytes);
+        assert_eq!(p.findings_resolved, r.report.summary.safe_count);
     }
 
     #[test]

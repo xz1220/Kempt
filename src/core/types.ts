@@ -94,6 +94,17 @@ export interface ReportSummary {
   manualCount: number;
   doNotTouchCount: number;
   totalFindings: number;
+  /** Projected effect of applying the safe group — the "Improve" promise on the report. */
+  projected?: {
+    /** Health score after the one-click clean (always ≥ current health). */
+    healthAfter: number;
+    /** Context tokens no longer injected per session (skill frontmatter + memory index lines). */
+    contextTokensSaved: number;
+    /** Bytes moved to the recycle bin by the safe group. */
+    bytesSaved: number;
+    /** Findings fully resolved by the safe group. */
+    findingsResolved: number;
+  };
 }
 
 export interface ScanReport {

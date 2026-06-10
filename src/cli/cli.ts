@@ -79,6 +79,8 @@ const T = {
     findings: "项发现",
     reclaimable: "可回收",
     topFindings: "重点发现",
+    improve: (b: number, a: number, mb: string, tok: number) =>
+      `一键优化后预计:健康度 ${b} → ${a} · 释放 ${mb} · 每会话省 ~${tok} tokens`,
     nextHint: "下一步:kempt plan 查看清理计划,kempt clean --yes 一键清理。",
     settingsHeader: "设置",
     unknownCommand: (c: string) => `未知命令:${c}(kempt help 查看用法)`,
@@ -110,6 +112,8 @@ const T = {
     findings: "findings",
     reclaimable: "reclaimable",
     topFindings: "Top findings",
+    improve: (b: number, a: number, mb: string, tok: number) =>
+      `One-click optimize: health ${b} → ${a} · frees ${mb} · saves ~${tok} tokens/session`,
     nextHint: "Next: `kempt plan` to inspect, `kempt clean --yes` to clean.",
     settingsHeader: "Settings",
     unknownCommand: (c: string) => `Unknown command: ${c} (see \`kempt help\`)`,
@@ -304,6 +308,12 @@ export async function runCli(
       const metric = `${d.metricValue}${d.metricUnit ?? ""}`;
       const line = `  ${sevColor(d.severity, "●")} ${padE(dimName(d), wName + 2)} ${sevColor(d.severity, padE(sev, 4))} ${metric.padStart(6)}  ${dim(lang === "zh" ? d.summary : `${d.findingCount} ${t.findings}`)}`;
       out(line);
+    }
+    // The Improve promise: what the one-click clean is expected to deliver.
+    const proj = report.summary.projected;
+    if (proj && (proj.healthAfter > report.healthScore || proj.bytesSaved > 0 || proj.contextTokensSaved > 0)) {
+      out("");
+      out(`  ${c("32", t.improve(report.healthScore, proj.healthAfter, fmtBytes(proj.bytesSaved), proj.contextTokensSaved))}`);
     }
     // Top findings — the receipts. Sorted by size then severity so the user sees
     // exactly WHAT the debt is and WHERE, not just five rollup numbers.
