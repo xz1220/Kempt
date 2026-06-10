@@ -30,5 +30,8 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: src-tauri
+      # include_dir!(../dist) embeds the web bundle at compile time and panics if
+      # the directory is missing; lib tests never serve it, so a placeholder is fine.
+      - run: mkdir -p dist && touch dist/.ci-placeholder
       - run: cargo test --lib
         working-directory: src-tauri
