@@ -39,3 +39,4 @@ release/
 release/
 .gstack/
 bin/
+experiments/codex-context-bloat/work/

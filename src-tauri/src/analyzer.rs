@@ -20,6 +20,14 @@ const STALE_CACHE_DAYS: f64 = 7.0;
 const STALE_MEMORY_DAYS: f64 = 90.0;
 // unused-skill detection now uses the heat score (scoring.rs) instead of a flat age gate
 
+// Per-category quiet periods before residue is offered for cleaning (mirror analyzer.ts).
+const ARCHIVED_MIN_AGE_DAYS: f64 = 2.0; // explicitly archived = cold by definition; tiny guard
+const MEDIA_MIN_AGE_DAYS: f64 = 7.0;
+const HISTORY_MIN_AGE_DAYS: f64 = 30.0; // claude's file-edit history backs undo — keep a month
+const DB_BLOAT_MIN_BYTES: u64 = 256 * 1024 * 1024;
+// A skill carrying junk dirs or simply enormous is "bloated" — disk debt even when hot.
+const BLOATED_SKILL_MIN_BYTES: u64 = 100 * 1024 * 1024;
+
 #[derive(Serialize, Deserialize, Clone)]
 #[serde(rename_all = "camelCase")]
 pub struct CleanAction {
@@ -28,6 +36,10 @@ pub struct CleanAction {
     pub paths: Vec<String>,
     pub label: String,
     pub source: String,
+    /// True recursive byte count for directory moves. lstat(dir).size is just the
+    /// dirent size, so without this the reclaimed-bytes report would lie.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub size_bytes: Option<u64>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -261,7 +273,12 @@ struct ToolsOut {
     dim: DimensionResult,
     findings: Vec<Finding>,
     unused_skill_paths: Vec<PathBuf>,
-    finding_ids: Vec<String>,
+    unused_skill_bytes: u64,
+    pct: i64,
+    bloat_junk_paths: Vec<PathBuf>,
+    skill_junk_bytes: u64,
+    unused_finding_ids: Vec<String>,
+    bloat_finding_ids: Vec<String>,
 }
 
 fn detect_tools(raw: &RawScan, env: &KemptEnv, tel: &Telemetry, now: f64) -> ToolsOut {
@@ -293,7 +310,7 @@ fn detect_tools(raw: &RawScan, env: &KemptEnv, tel: &Telemetry, now: f64) -> Too
                 title: s.name.clone(),
                 detail: format!("skill · 约 {} tokens 目录开销", s.frontmatter_tokens),
                 path: Some(redact_path(&s.path, &homes)),
-                size_bytes: Some(s.size_bytes),
+                size_bytes: Some(s.dir_size_bytes),
                 modified_at: Some(iso_from_ms(last_active_ms)),
                 recommendation: Recommendation::ArchiveRecommended,
                 confidence: if idle && low { Confidence::High } else { Confidence::Medium },
@@ -326,7 +343,78 @@ fn detect_tools(raw: &RawScan, env: &KemptEnv, tel: &Telemetry, now: f64) -> Too
     }
     // coldest first — lowest-value items lead the clean list (GDSF)
     scored.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap_or(std::cmp::Ordering::Equal));
-    let findings: Vec<Finding> = scored.into_iter().map(|(_, f)| f).collect();
+    let mut findings: Vec<Finding> = scored.into_iter().map(|(_, f)| f).collect();
+    let unused_finding_ids: Vec<String> = findings.iter().map(|f| f.id.clone()).collect();
+    let unused_skill_bytes: u64 = unused_skill_paths
+        .iter()
+        .filter_map(|p| raw.skills.iter().find(|s| &s.path == p))
+        .map(|s| s.dir_size_bytes)
+        .sum();
+
+    // Bloated skills: junk dirs (node_modules/.git/...) or simply enormous. The agent's
+    // context never reads these bytes, but the disk pays for them. Hot skills stay —
+    // only their junk is offered (manual, reversible, reinstallable).
+    let mut bloated: Vec<&crate::scanner::RawSkill> = raw
+        .skills
+        .iter()
+        .filter(|s| !s.junk_dirs.is_empty() || s.dir_size_bytes > BLOATED_SKILL_MIN_BYTES)
+        .collect();
+    bloated.sort_by(|a, b| b.dir_size_bytes.cmp(&a.dir_size_bytes));
+    let skill_junk_bytes: u64 = bloated
+        .iter()
+        .map(|s| s.junk_dirs.iter().map(|j| j.size_bytes).sum::<u64>())
+        .sum();
+    let mut bloat_junk_paths: Vec<PathBuf> = Vec::new();
+    let mut bloat_finding_ids: Vec<String> = Vec::new();
+    for s in &bloated {
+        let mut junk_sorted = s.junk_dirs.clone();
+        junk_sorted.sort_by(|a, b| b.size_bytes.cmp(&a.size_bytes));
+        let junk_bytes: u64 = junk_sorted.iter().map(|j| j.size_bytes).sum();
+        let junk_list = junk_sorted
+            .iter()
+            .map(|j| format!("{} {}", j.name, human_bytes_str(j.size_bytes)))
+            .collect::<Vec<_>>()
+            .join(" + ");
+        bloat_junk_paths.extend(junk_sorted.iter().map(|j| j.path.clone()));
+        let id = format!("tool-bloat-{}", short_hash(&s.path.to_string_lossy(), 10));
+        bloat_finding_ids.push(id.clone());
+        findings.push(Finding {
+            id,
+            agent: s.agent,
+            dimension: DebtDimension::Tools,
+            category: "bloated-skill".into(),
+            title: format!("巨型技能:{}", s.name),
+            detail: format!(
+                "技能目录共 {}{}。Agent 的上下文从不读这些字节,磁盘却一直养着。",
+                human_bytes_str(s.dir_size_bytes),
+                if junk_list.is_empty() { String::new() } else { format!(",其中 {junk_list}") }
+            ),
+            path: Some(redact_path(&s.path, &homes)),
+            size_bytes: Some(if junk_bytes > 0 { junk_bytes } else { s.dir_size_bytes }),
+            modified_at: Some(iso_from_ms(s.mtime_ms)),
+            recommendation: Recommendation::ManualReview,
+            confidence: Confidence::High,
+            risk: Risk::Medium,
+            reason: if junk_list.is_empty() {
+                format!("目录体积超过 {}", human_bytes_str(BLOATED_SKILL_MIN_BYTES))
+            } else {
+                format!("依赖/缓存目录 {} 与技能逻辑无关;清掉后重装依赖即可恢复", human_bytes_str(junk_bytes))
+            },
+            recovery: "可还原(进回收站);依赖目录重装即可重建".into(),
+            evidence: junk_sorted
+                .iter()
+                .take(3)
+                .map(|j| format!("{} · {}", redact_path(&j.path, &homes), human_bytes_str(j.size_bytes)))
+                .collect(),
+            source_kind: "skill".into(),
+            active_process_refs: 0,
+            redaction_level: "partial".into(),
+            suggestion: Some(if junk_list.is_empty() { "确认后整体归档".into() } else { "回收依赖/缓存目录(可还原)".into() }),
+            metric: None,
+            conflict: None,
+        });
+    }
+
     let unused_tokens: usize = unused_skill_paths
         .iter()
         .filter_map(|p| raw.skills.iter().find(|s| &s.path == p))
@@ -337,6 +425,12 @@ fn detect_tools(raw: &RawScan, env: &KemptEnv, tel: &Telemetry, now: f64) -> Too
     let severity = if findings.is_empty() { Severity::Good } else { Severity::Warn };
     let summary = if findings.is_empty() {
         "技能精简,没有明显闲置。".to_string()
+    } else if !bloated.is_empty() && unused_skill_paths.is_empty() {
+        format!(
+            "{} 个技能体积异常,拖着 {} 包袱。",
+            bloated.len(),
+            human_bytes_str(if skill_junk_bytes > 0 { skill_junk_bytes } else { bloated[0].dir_size_bytes })
+        )
     } else {
         format!("个技能闲置,白占约 {pct}% 上下文预算。")
     };
@@ -351,7 +445,17 @@ fn detect_tools(raw: &RawScan, env: &KemptEnv, tel: &Telemetry, now: f64) -> Too
         finding_count: findings.len(),
         finding_ids,
     };
-    ToolsOut { dim, findings, unused_skill_paths, finding_ids: Vec::new() } // finding_ids unused field placeholder
+    ToolsOut {
+        dim,
+        findings,
+        unused_skill_paths,
+        unused_skill_bytes,
+        pct,
+        bloat_junk_paths,
+        skill_junk_bytes,
+        unused_finding_ids,
+        bloat_finding_ids,
+    }
 }
 
 fn conflict_patterns() -> &'static Vec<(&'static str, Regex, Regex)> {
@@ -435,31 +539,86 @@ fn detect_conflict(raw: &RawScan) -> (DimensionResult, Vec<Finding>) {
     (dim, findings)
 }
 
-fn detect_runtime(raw: &RawScan) -> DimensionResult {
-    let live = raw.junk.iter().filter(|j| j.kind == "dead-pid" && j.pid_alive == Some(true)).count();
-    let severity = if live > 4 { Severity::Warn } else { Severity::Good };
-    let summary = if live == 0 { "无僵尸进程,daemon 与内存都正常。" } else { "个常驻进程在跑,注意后台占用。" };
-    DimensionResult {
+fn detect_runtime(raw: &RawScan, env: &KemptEnv) -> (DimensionResult, Vec<Finding>) {
+    let homes = env.homes();
+    let live: Vec<&crate::scanner::RawJunk> =
+        raw.junk.iter().filter(|j| j.kind == "dead-pid" && j.pid_alive == Some(true)).collect();
+    let live_daemons = live.len();
+    let mut findings = Vec::new();
+    if live_daemons > 0 {
+        // Informational with verifiable evidence — the user can cross-check each PID
+        // marker themselves. Kempt never touches a living process.
+        let joined = live.iter().map(|j| j.path.to_string_lossy().to_string()).collect::<Vec<_>>().join("|");
+        findings.push(Finding {
+            id: format!("runtime-live-{}", short_hash(&joined, 10)),
+            agent: live[0].agent,
+            dimension: DebtDimension::Runtime,
+            category: "live-daemons".into(),
+            title: format!("{live_daemons} 个 Agent 后台进程在运行"),
+            detail: "这些 PID 标记对应的进程仍然存活。多数是正常的 daemon/会话;数量异常偏高时,说明有忘记关的后台任务在吃内存。".into(),
+            path: None,
+            size_bytes: None,
+            modified_at: None,
+            recommendation: Recommendation::DoNotTouch,
+            confidence: Confidence::High,
+            risk: Risk::Low,
+            reason: format!("{live_daemons} 个 PID 标记的进程经存活探测确认在跑"),
+            recovery: "Kempt 不动正在运行的进程;请在对应工具里退出".into(),
+            evidence: live.iter().take(5).map(|j| redact_path(&j.path, &homes)).collect(),
+            source_kind: "runtime".into(),
+            active_process_refs: live_daemons as u32,
+            redaction_level: "partial".into(),
+            suggestion: None,
+            metric: None,
+            conflict: None,
+        });
+    }
+    let severity = if live_daemons > 4 { Severity::Warn } else { Severity::Good };
+    let summary = if live_daemons == 0 { "无僵尸进程,daemon 与内存都正常。" } else { "个常驻进程在跑,注意后台占用。" };
+    let finding_ids: Vec<String> = findings.iter().map(|f| f.id.clone()).collect();
+    let dim = DimensionResult {
         dimension: DebtDimension::Runtime,
         name: "常驻运行态".into(),
         severity,
-        metric_value: live.to_string(),
+        metric_value: live_daemons.to_string(),
         metric_unit: None,
         summary: summary.into(),
-        finding_count: 0,
-        finding_ids: Vec::new(),
-    }
+        finding_count: findings.len(),
+        finding_ids,
+    };
+    (dim, findings)
 }
 
 struct ReclaimOut {
     dim: DimensionResult,
     findings: Vec<Finding>,
     stale_sessions: Vec<PathBuf>,
-    orphan_caches: Vec<PathBuf>,
+    archived: Vec<PathBuf>,
+    media: Vec<PathBuf>,
+    orphan_projects: Vec<PathBuf>,
+    cache_junk: Vec<PathBuf>,
     dead_pids: Vec<PathBuf>,
     reclaimable_bytes: u64,
+    total_debt_bytes: u64,
     session_bytes: u64,
+    archived_bytes: u64,
+    media_bytes: u64,
+    orphan_bytes: u64,
     cache_bytes: u64,
+}
+
+/// Aggregate findings span both agents; tag them by whichever agent contributes
+/// most members so a disabled runtime never leaks into the report.
+fn agent_of(agents: &[Agent], fallback: Agent) -> Agent {
+    if agents.is_empty() {
+        return fallback;
+    }
+    let codex = agents.iter().filter(|a| **a == Agent::Codex).count();
+    if codex * 2 >= agents.len() {
+        Agent::Codex
+    } else {
+        Agent::ClaudeCode
+    }
 }
 
 fn junk_finding(id: &str, agent: Agent, title: &str, detail: &str, size: u64, rec: Recommendation, recovery: &str) -> Finding {
@@ -488,26 +647,51 @@ fn junk_finding(id: &str, agent: Agent, title: &str, detail: &str, size: u64, re
     }
 }
 
-fn detect_reclaimable(raw: &RawScan, now: f64) -> ReclaimOut {
+fn detect_reclaimable(raw: &RawScan, env: &KemptEnv, now: f64, skill_junk_bytes: u64) -> ReclaimOut {
+    let homes = env.homes();
+    let by_kind = |kinds: &[&str], min_age_days: f64| -> Vec<&crate::scanner::RawJunk> {
+        raw.junk
+            .iter()
+            .filter(|j| kinds.contains(&j.kind.as_str()) && age_days(j.mtime_ms, now) > min_age_days)
+            .collect()
+    };
+
     let stale_sessions: Vec<&crate::scanner::RawSession> =
         raw.sessions.iter().filter(|s| age_days(s.mtime_ms, now) > STALE_SESSION_DAYS).collect();
-    let orphan_caches: Vec<&crate::scanner::RawJunk> = raw
-        .junk
-        .iter()
-        .filter(|j| (j.kind == "cache" || j.kind == "log") && age_days(j.mtime_ms, now) > STALE_CACHE_DAYS)
-        .collect();
+    let archived = by_kind(&["archived-session"], ARCHIVED_MIN_AGE_DAYS);
+    let media = by_kind(&["media"], MEDIA_MIN_AGE_DAYS);
+    let orphan_caches = by_kind(&["cache", "log"], STALE_CACHE_DAYS);
+    let history = by_kind(&["history"], HISTORY_MIN_AGE_DAYS);
+    let uninstalled = by_kind(&["uninstalled"], 0.0);
+    let orphan_projects: Vec<&crate::scanner::RawJunk> =
+        raw.junk.iter().filter(|j| j.kind == "orphan-project").collect(); // age-gated in scanner
     let dead_pids: Vec<&crate::scanner::RawJunk> =
         raw.junk.iter().filter(|j| j.kind == "dead-pid" && j.pid_alive == Some(false)).collect();
+    let db_files: Vec<&crate::scanner::RawJunk> = raw.junk.iter().filter(|j| j.kind == "db").collect();
+
+    let sum = |xs: &[&crate::scanner::RawJunk]| -> u64 { xs.iter().map(|j| j.size_bytes).sum() };
+    let cache_junk_all: Vec<&crate::scanner::RawJunk> =
+        orphan_caches.iter().chain(history.iter()).chain(uninstalled.iter()).copied().collect();
 
     let session_bytes: u64 = stale_sessions.iter().map(|s| s.size_bytes).sum();
-    let cache_bytes: u64 = orphan_caches.iter().map(|j| j.size_bytes).sum();
-    let total = session_bytes + cache_bytes;
+    let archived_bytes = sum(&archived);
+    let media_bytes = sum(&media);
+    let cache_bytes = sum(&cache_junk_all);
+    let orphan_bytes = sum(&orphan_projects);
+    let db_bytes = sum(&db_files);
+
+    // One-click-safe bytes: everything reversible the cleaner will actually move.
+    let safe_bytes = session_bytes + archived_bytes + media_bytes + cache_bytes + orphan_bytes;
+    // Total residue debt shown on the dimension (includes report-only DB bloat).
+    let db_bloated = db_bytes > DB_BLOAT_MIN_BYTES;
+    let total_debt = safe_bytes + if db_bloated { db_bytes } else { 0 };
 
     let mut findings = Vec::new();
     if !stale_sessions.is_empty() {
+        let agents: Vec<Agent> = stale_sessions.iter().map(|s| s.agent).collect();
         findings.push(junk_finding(
             "reclaim-sessions",
-            Agent::ClaudeCode,
+            agent_of(&agents, Agent::ClaudeCode),
             "旧 session 可归档",
             &format!("{} 个 session 超过 {} 天未打开", stale_sessions.len(), STALE_SESSION_DAYS as i64),
             session_bytes,
@@ -515,21 +699,67 @@ fn detect_reclaimable(raw: &RawScan, now: f64) -> ReclaimOut {
             "可还原(归档进回收站)",
         ));
     }
-    if !orphan_caches.is_empty() {
+    if !archived.is_empty() {
+        findings.push(junk_finding(
+            "reclaim-archived",
+            Agent::Codex,
+            "已归档会话还在占地",
+            &format!("{} 个会话已被 Codex 归档却从未清走——归档即冷数据", archived.len()),
+            archived_bytes,
+            Recommendation::SafeToClean,
+            "可还原(进回收站)",
+        ));
+    }
+    if !orphan_projects.is_empty() {
+        let mut f = junk_finding(
+            "reclaim-orphans",
+            Agent::ClaudeCode,
+            "孤儿项目残留",
+            &format!(
+                "{} 个项目的原始目录已被删除(临时 worktree / 已删仓库),它们的转录与记忆再也无法被使用",
+                orphan_projects.len()
+            ),
+            orphan_bytes,
+            Recommendation::SafeToClean,
+            "可还原(整目录进回收站)",
+        );
+        let mut sorted = orphan_projects.clone();
+        sorted.sort_by(|a, b| b.size_bytes.cmp(&a.size_bytes));
+        f.evidence = sorted
+            .iter()
+            .take(3)
+            .map(|j| format!("{} · {}", redact_path(&j.path, &homes), human_bytes_str(j.size_bytes)))
+            .collect();
+        findings.push(f);
+    }
+    if !media.is_empty() {
+        findings.push(junk_finding(
+            "reclaim-media",
+            Agent::Codex,
+            "生成图片与录屏",
+            &format!("{} 个生成产物超过 {} 天没动过", media.len(), MEDIA_MIN_AGE_DAYS as i64),
+            media_bytes,
+            Recommendation::SafeToClean,
+            "可还原(进回收站)",
+        ));
+    }
+    if !cache_junk_all.is_empty() {
+        let agents: Vec<Agent> = cache_junk_all.iter().map(|j| j.agent).collect();
         findings.push(junk_finding(
             "reclaim-cache",
-            Agent::Codex,
-            "孤儿缓存与日志",
-            &format!("{} 个缓存/日志文件无活跃引用", orphan_caches.len()),
+            agent_of(&agents, Agent::Codex),
+            "缓存、日志与卸载残留",
+            &format!("{} 个缓存/日志/历史文件无活跃引用", cache_junk_all.len()),
             cache_bytes,
             Recommendation::SafeToClean,
             "可还原(进回收站)",
         ));
     }
     if !dead_pids.is_empty() {
+        let agents: Vec<Agent> = dead_pids.iter().map(|j| j.agent).collect();
         findings.push(junk_finding(
             "reclaim-pid",
-            Agent::Codex,
+            agent_of(&agents, Agent::Codex),
             "残留 PID 文件",
             &format!("{} 个进程已死的标记文件", dead_pids.len()),
             0,
@@ -537,10 +767,43 @@ fn detect_reclaimable(raw: &RawScan, now: f64) -> ReclaimOut {
             "可还原(进回收站)",
         ));
     }
+    if db_bloated {
+        let mut f = junk_finding(
+            "reclaim-db",
+            Agent::Codex,
+            "Codex 数据库膨胀",
+            &format!(
+                "本地 sqlite(日志/状态)合计 {}。Kempt 绝不碰数据库——进程正持有它,移动会损坏。",
+                human_bytes_str(db_bytes)
+            ),
+            db_bytes,
+            Recommendation::DoNotTouch,
+            "在 Codex 完全退出后,可自行用 sqlite3 执行 VACUUM / wal_checkpoint 收缩",
+        );
+        f.risk = Risk::High;
+        let mut sorted = db_files.clone();
+        sorted.sort_by(|a, b| b.size_bytes.cmp(&a.size_bytes));
+        f.evidence = sorted
+            .iter()
+            .take(3)
+            .map(|j| format!("{} · {}", redact_path(&j.path, &homes), human_bytes_str(j.size_bytes)))
+            .collect();
+        findings.push(f);
+    }
 
-    let severity = if findings.is_empty() { Severity::Good } else { Severity::Warn };
-    let (mv, mu) = if total > 0 { human_bytes(total) } else { ("0".into(), "B".into()) };
-    let summary = if findings.is_empty() { "没有明显可回收的残留。" } else { "旧 session 与缓存可回收,留着只占地方。" };
+    let severity = if total_debt > 200 * 1024 * 1024 || findings.len() > 1 {
+        Severity::Warn
+    } else if !findings.is_empty() {
+        Severity::Warn
+    } else {
+        Severity::Good
+    };
+    let (mv, mu) = if total_debt > 0 { human_bytes(total_debt) } else { ("0".into(), "B".into()) };
+    let summary = if findings.is_empty() {
+        "没有明显可回收的残留。".to_string()
+    } else {
+        format!("其中一键可安全回收 {},留着只占地方。", human_bytes_str(safe_bytes))
+    };
     let finding_ids: Vec<String> = findings.iter().map(|f| f.id.clone()).collect();
     let dim = DimensionResult {
         dimension: DebtDimension::Reclaimable,
@@ -548,7 +811,7 @@ fn detect_reclaimable(raw: &RawScan, now: f64) -> ReclaimOut {
         severity,
         metric_value: mv,
         metric_unit: Some(mu),
-        summary: summary.into(),
+        summary,
         finding_count: findings.len(),
         finding_ids,
     };
@@ -556,10 +819,17 @@ fn detect_reclaimable(raw: &RawScan, now: f64) -> ReclaimOut {
         dim,
         findings,
         stale_sessions: stale_sessions.iter().map(|s| s.path.clone()).collect(),
-        orphan_caches: orphan_caches.iter().map(|j| j.path.clone()).collect(),
+        archived: archived.iter().map(|j| j.path.clone()).collect(),
+        media: media.iter().map(|j| j.path.clone()).collect(),
+        orphan_projects: orphan_projects.iter().map(|j| j.path.clone()).collect(),
+        cache_junk: cache_junk_all.iter().map(|j| j.path.clone()).collect(),
         dead_pids: dead_pids.iter().map(|j| j.path.clone()).collect(),
-        reclaimable_bytes: total,
+        reclaimable_bytes: safe_bytes,
+        total_debt_bytes: total_debt + skill_junk_bytes,
         session_bytes,
+        archived_bytes,
+        media_bytes,
+        orphan_bytes,
         cache_bytes,
     }
 }
@@ -568,14 +838,15 @@ pub fn analyze(raw: &RawScan, env: &KemptEnv, tel: &Telemetry, now: f64) -> Anal
     let mem = detect_memory(raw, env, now);
     let tools = detect_tools(raw, env, tel, now);
     let conflict = detect_conflict(raw);
-    let runtime = detect_runtime(raw);
-    let reclaim = detect_reclaimable(raw, now);
+    let runtime = detect_runtime(raw, env);
+    let reclaim = detect_reclaimable(raw, env, now, tools.skill_junk_bytes);
 
-    let dimensions = vec![mem.dim.clone(), tools.dim.clone(), conflict.0.clone(), runtime.clone(), reclaim.dim.clone()];
+    let dimensions = vec![mem.dim.clone(), tools.dim.clone(), conflict.0.clone(), runtime.0.clone(), reclaim.dim.clone()];
     let mut findings = Vec::new();
     findings.extend(mem.findings.iter().cloned());
     findings.extend(tools.findings.iter().cloned());
     findings.extend(conflict.1.iter().cloned());
+    findings.extend(runtime.1.iter().cloned());
     findings.extend(reclaim.findings.iter().cloned());
 
     // Health: weighted saturating aggregation (CVSS/CodeScene-style; mirrors
@@ -599,10 +870,12 @@ pub fn analyze(raw: &RawScan, env: &KemptEnv, tel: &Telemetry, now: f64) -> Anal
                 + mem.stale_memories.len() as f64,
             8.0,
         ),
-        tools: saturating(tools.findings.len() as f64, 15.0).max(tools_pct_load),
+        tools: saturating(tools.findings.len() as f64, 15.0)
+            .max(tools_pct_load)
+            .max(saturating(tools.skill_junk_bytes as f64 / (1024.0 * 1024.0), 2048.0)),
         conflict: saturating(2.0 * conflict.1.len() as f64, 4.0),
         runtime: saturating(live_daemons as f64, 12.0),
-        reclaimable: saturating(reclaim.reclaimable_bytes as f64 / (1024.0 * 1024.0), 1024.0),
+        reclaimable: saturating(reclaim.total_debt_bytes as f64 / (1024.0 * 1024.0), 1024.0),
     });
 
     let sev_weight = |s: Severity| match s {
@@ -626,6 +899,33 @@ pub fn analyze(raw: &RawScan, env: &KemptEnv, tel: &Telemetry, now: f64) -> Anal
     let manual_count = findings.iter().filter(|f| f.recommendation == Recommendation::ManualReview).count();
     let do_not_touch_count = findings.iter().filter(|f| f.recommendation == Recommendation::DoNotTouch).count();
 
+    // The "Improve" promise: project the health score as if the safe group were applied
+    // (mirrors analyzer.ts — stale memories cleaned, unused skills archived, safe residue
+    // gone; manual debt, conflicts and live daemons untouched).
+    let health_after = health_score(&DimensionLoads {
+        memory: saturating(2.0 * mem.dead_ref_memories.len() as f64 + 1.5 * mem.dup_groups.len() as f64, 8.0),
+        tools: saturating((tools.findings.len() - tools.unused_skill_paths.len()) as f64, 15.0)
+            .max(saturating(tools.skill_junk_bytes as f64 / (1024.0 * 1024.0), 2048.0)),
+        conflict: saturating(2.0 * conflict.1.len() as f64, 4.0),
+        runtime: saturating(live_daemons as f64, 12.0),
+        reclaimable: saturating(
+            (reclaim.total_debt_bytes - reclaim.reclaimable_bytes) as f64 / (1024.0 * 1024.0),
+            1024.0,
+        ),
+    });
+    let unused_frontmatter_tokens: usize = tools
+        .unused_skill_paths
+        .iter()
+        .filter_map(|p| raw.skills.iter().find(|s| &s.path == p))
+        .map(|s| s.frontmatter_tokens)
+        .sum();
+    let projected = Projected {
+        health_after: health_after.max(score) as i64,
+        context_tokens_saved: unused_frontmatter_tokens + mem.stale_memories.len() * 15,
+        bytes_saved: reclaim.reclaimable_bytes,
+        findings_resolved: safe_count,
+    };
+
     let fid_join: String = findings.iter().map(|f| f.id.clone()).collect::<Vec<_>>().join(",");
     let id = format!("rpt-{}", short_hash(&format!("{now}:{fid_join}"), 10));
 
@@ -648,6 +948,7 @@ pub fn analyze(raw: &RawScan, env: &KemptEnv, tel: &Telemetry, now: f64) -> Anal
             manual_count,
             do_not_touch_count,
             total_findings: 0,
+            projected: Some(projected),
         },
         errors: raw.errors.clone(),
     };
@@ -688,32 +989,100 @@ fn build_plan(
             finding_ids: vec!["reclaim-sessions".into()],
             preview: None,
         });
-        actions.push(CleanAction { item_id: "ci-sessions".into(), kind: "recycle-move".into(), paths: paths_to_strings(&reclaim.stale_sessions), label: "旧 session".into(), source: "一键清理".into() });
+        actions.push(CleanAction { item_id: "ci-sessions".into(), kind: "recycle-move".into(), paths: paths_to_strings(&reclaim.stale_sessions), label: "旧 session".into(), source: "一键清理".into(), size_bytes: Some(reclaim.session_bytes) });
+    }
+    // SAFE: archived sessions (cold by definition)
+    if !reclaim.archived.is_empty() {
+        items.push(CleanItem {
+            id: "ci-archived".into(),
+            group: "safe".into(),
+            what: format!("{} 个已归档会话", reclaim.archived.len()),
+            detail: "Codex 已归档却从未清走 · 归档即冷数据".into(),
+            action: "移到回收站".into(),
+            size_bytes: Some(reclaim.archived_bytes),
+            recommendation: Recommendation::SafeToClean,
+            confidence: Confidence::High,
+            reversible: true,
+            default_selected: true,
+            finding_ids: vec!["reclaim-archived".into()],
+            preview: None,
+        });
+        actions.push(CleanAction { item_id: "ci-archived".into(), kind: "recycle-move".into(), paths: paths_to_strings(&reclaim.archived), label: "已归档会话".into(), source: "一键清理".into(), size_bytes: Some(reclaim.archived_bytes) });
+    }
+    // SAFE: orphan project residue (original cwd is gone)
+    if !reclaim.orphan_projects.is_empty() {
+        items.push(CleanItem {
+            id: "ci-orphans".into(),
+            group: "safe".into(),
+            what: format!("{} 个孤儿项目残留", reclaim.orphan_projects.len()),
+            detail: "原始目录已删除(临时 worktree / 已删仓库)· 转录无法再被使用".into(),
+            action: "整目录移到回收站".into(),
+            size_bytes: Some(reclaim.orphan_bytes),
+            recommendation: Recommendation::SafeToClean,
+            confidence: Confidence::High,
+            reversible: true,
+            default_selected: true,
+            finding_ids: vec!["reclaim-orphans".into()],
+            preview: None,
+        });
+        actions.push(CleanAction { item_id: "ci-orphans".into(), kind: "recycle-move".into(), paths: paths_to_strings(&reclaim.orphan_projects), label: "孤儿项目".into(), source: "一键清理".into(), size_bytes: Some(reclaim.orphan_bytes) });
+    }
+    // SAFE: old generated media
+    if !reclaim.media.is_empty() {
+        items.push(CleanItem {
+            id: "ci-media".into(),
+            group: "safe".into(),
+            what: format!("{} 个生成图片/录屏", reclaim.media.len()),
+            detail: "超 7 天未访问的生成产物".into(),
+            action: "移到回收站".into(),
+            size_bytes: Some(reclaim.media_bytes),
+            recommendation: Recommendation::SafeToClean,
+            confidence: Confidence::High,
+            reversible: true,
+            default_selected: true,
+            finding_ids: vec!["reclaim-media".into()],
+            preview: None,
+        });
+        actions.push(CleanAction { item_id: "ci-media".into(), kind: "recycle-move".into(), paths: paths_to_strings(&reclaim.media), label: "生成媒体".into(), source: "一键清理".into(), size_bytes: Some(reclaim.media_bytes) });
     }
     // SAFE: unused skills
     if !tools.unused_skill_paths.is_empty() {
-        let pct = report
-            .dimensions
-            .iter()
-            .find(|d| d.dimension == DebtDimension::Tools)
-            .map(|d| d.summary.clone())
-            .unwrap_or_default();
-        let _ = pct;
         items.push(CleanItem {
             id: "ci-skills".into(),
             group: "safe".into(),
             what: format!("{} 个未使用技能", tools.unused_skill_paths.len()),
-            detail: "长期未更新 / 全网保留率低 · 释放上下文预算".into(),
+            detail: format!("长期未更新 / 全网保留率低 · 释放约 {}% 上下文预算", tools.pct),
             action: "归档目录项".into(),
-            size_bytes: None,
+            size_bytes: Some(tools.unused_skill_bytes),
             recommendation: Recommendation::ArchiveRecommended,
             confidence: Confidence::Medium,
             reversible: true,
             default_selected: true,
-            finding_ids: tools.findings.iter().map(|f| f.id.clone()).collect(),
+            finding_ids: tools.unused_finding_ids.clone(),
             preview: None,
         });
-        actions.push(CleanAction { item_id: "ci-skills".into(), kind: "recycle-move".into(), paths: paths_to_strings(&tools.unused_skill_paths), label: "未使用技能".into(), source: "一键清理".into() });
+        actions.push(CleanAction { item_id: "ci-skills".into(), kind: "recycle-move".into(), paths: paths_to_strings(&tools.unused_skill_paths), label: "未使用技能".into(), source: "一键清理".into(), size_bytes: Some(tools.unused_skill_bytes) });
+    }
+    // MANUAL: skill junk dirs (deps/VCS caches inside hot skills — reinstallable)
+    if tools.skill_junk_bytes > 0 {
+        items.push(CleanItem {
+            id: "ci-skill-junk".into(),
+            group: "manual".into(),
+            what: format!("技能内的依赖/缓存目录 ×{}", tools.bloat_junk_paths.len()),
+            detail: format!(
+                "node_modules / .git 等 · 共 {} · 技能本体保留,重装依赖即可恢复",
+                human_bytes_str(tools.skill_junk_bytes)
+            ),
+            action: "移到回收站".into(),
+            size_bytes: Some(tools.skill_junk_bytes),
+            recommendation: Recommendation::ManualReview,
+            confidence: Confidence::High,
+            reversible: true,
+            default_selected: false,
+            finding_ids: tools.bloat_finding_ids.clone(),
+            preview: None,
+        });
+        actions.push(CleanAction { item_id: "ci-skill-junk".into(), kind: "recycle-move".into(), paths: paths_to_strings(&tools.bloat_junk_paths), label: "技能依赖/缓存".into(), source: "清理技能包袱".into(), size_bytes: Some(tools.skill_junk_bytes) });
     }
     // SAFE: stale memory
     if !mem.stale_memories.is_empty() {
@@ -731,17 +1100,17 @@ fn build_plan(
             finding_ids: mem.stale_finding_ids.clone(),
             preview: None,
         });
-        actions.push(CleanAction { item_id: "ci-stale-memory".into(), kind: "recycle-move".into(), paths: paths_to_strings(&mem.stale_memories), label: "陈旧记忆".into(), source: "一键清理".into() });
+        actions.push(CleanAction { item_id: "ci-stale-memory".into(), kind: "recycle-move".into(), paths: paths_to_strings(&mem.stale_memories), label: "陈旧记忆".into(), source: "一键清理".into(), size_bytes: None });
     }
-    // SAFE: caches + dead pids
-    let mut cache_paths = reclaim.orphan_caches.clone();
+    // SAFE: orphan caches + edit history + uninstalled leftovers + dead pids
+    let mut cache_paths = reclaim.cache_junk.clone();
     cache_paths.extend(reclaim.dead_pids.clone());
     if !cache_paths.is_empty() {
         items.push(CleanItem {
             id: "ci-cache".into(),
             group: "safe".into(),
-            what: "孤儿缓存与日志".into(),
-            detail: "无进程引用 · app-server / 缓存残留".into(),
+            what: "缓存、日志与卸载残留".into(),
+            detail: "无进程引用 · 缓存 / 调试日志 / 旧编辑历史 / 已卸载技能".into(),
             action: "删除(进回收站)".into(),
             size_bytes: Some(reclaim.cache_bytes),
             recommendation: Recommendation::SafeToClean,
@@ -751,7 +1120,7 @@ fn build_plan(
             finding_ids: vec!["reclaim-cache".into(), "reclaim-pid".into()],
             preview: None,
         });
-        actions.push(CleanAction { item_id: "ci-cache".into(), kind: "recycle-move".into(), paths: paths_to_strings(&cache_paths), label: "缓存与日志".into(), source: "一键清理".into() });
+        actions.push(CleanAction { item_id: "ci-cache".into(), kind: "recycle-move".into(), paths: paths_to_strings(&cache_paths), label: "缓存与日志".into(), source: "一键清理".into(), size_bytes: Some(reclaim.cache_bytes) });
     }
     // MANUAL: memory merge
     if !mem.dup_groups.is_empty() {
@@ -775,7 +1144,7 @@ fn build_plan(
                 result_text: "合并后只保留较新的一条生效。".into(),
             }),
         });
-        actions.push(CleanAction { item_id: "ci-merge".into(), kind: "recycle-move-oldest".into(), paths: paths_to_strings(&mem.dup_groups[0]), label: "矛盾记忆(较旧)".into(), source: "合并记忆".into() });
+        actions.push(CleanAction { item_id: "ci-merge".into(), kind: "recycle-move-oldest".into(), paths: paths_to_strings(&mem.dup_groups[0]), label: "矛盾记忆(较旧)".into(), source: "合并记忆".into(), size_bytes: None });
     }
     // Instruction conflicts deliberately produce NO plan item: cleaning them is a
     // noop file-wise, so a pseudo-item would inflate the confirm dialog's count with
@@ -785,4 +1154,148 @@ fn build_plan(
     let total: u64 = items.iter().map(|i| i.size_bytes.unwrap_or(0)).sum();
     let plan = CleanPlan { report_id: report.id.clone(), items, total_reclaimable_bytes: total };
     (plan, actions)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::scanner::{RawJunk, RawScan, RawSkill};
+
+    fn day_ms(days_ago: f64) -> f64 {
+        crate::util::now_ms() - days_ago * 86_400_000.0
+    }
+
+    fn test_env(base: &Path) -> KemptEnv {
+        KemptEnv {
+            claude_home: base.join("claude"),
+            codex_home: base.join("codex"),
+            data_dir: base.join("kempt"),
+            app_version: "0.0.0-test".into(),
+        }
+    }
+
+    fn junk(agent: Agent, kind: &str, label: &str, path: PathBuf, age_days: f64, size: u64, pid_alive: Option<bool>) -> RawJunk {
+        RawJunk { agent, kind: kind.into(), label: label.into(), path, mtime_ms: day_ms(age_days), size_bytes: size, pid_alive }
+    }
+
+    fn synthetic_scan(env: &KemptEnv) -> RawScan {
+        let fat_skill = RawSkill {
+            agent: Agent::ClaudeCode,
+            name: "fat-skill".into(),
+            path: env.claude_home.join("skills/fat-skill"),
+            kind: SkillKind::Skill,
+            frontmatter_tokens: 40,
+            mtime_ms: day_ms(1.0),
+            size_bytes: 4096,
+            dir_size_bytes: 200 * 1024 * 1024,
+            junk_dirs: vec![crate::scanner::SkillJunkDir {
+                name: "node_modules".into(),
+                path: env.claude_home.join("skills/fat-skill/node_modules"),
+                size_bytes: 180 * 1024 * 1024,
+            }],
+        };
+        RawScan {
+            runtimes: Vec::new(),
+            project_count: 0,
+            skills: vec![fat_skill],
+            memories: Vec::new(),
+            sessions: Vec::new(),
+            junk: vec![
+                junk(Agent::Codex, "archived-session", "已归档会话", env.codex_home.join("archived_sessions/r1.jsonl"), 10.0, 50_000, None),
+                junk(Agent::Codex, "media", "生成的图片", env.codex_home.join("generated_images/a.png"), 20.0, 30_000, None),
+                junk(Agent::ClaudeCode, "orphan-project", "孤儿项目残留", env.claude_home.join("projects/-gone-proj"), 10.0, 70_000, None),
+                junk(Agent::Codex, "db", "Codex 数据库", env.codex_home.join("logs_2.sqlite"), 1.0, 300 * 1024 * 1024, Some(true)),
+                junk(Agent::ClaudeCode, "cache", "粘贴缓存", env.claude_home.join("paste-cache/p1"), 20.0, 1_000, None),
+            ],
+            directives: Vec::new(),
+            skill_refs: std::collections::HashMap::new(),
+            errors: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn residue_categories_surface_real_bytes_and_db_never_enters_the_plan() {
+        let td = tempfile::tempdir().unwrap();
+        let env = test_env(td.path());
+        let tel = Telemetry::new(&env);
+        let r = analyze(&synthetic_scan(&env), &env, &tel, crate::util::now_ms());
+
+        let ids: Vec<&str> = r.report.findings.iter().map(|f| f.id.as_str()).collect();
+        assert!(ids.contains(&"reclaim-archived"));
+        assert!(ids.contains(&"reclaim-orphans"));
+        assert!(ids.contains(&"reclaim-media"));
+        assert!(ids.contains(&"reclaim-db"));
+
+        // db bloat is report-only: do_not_touch, never referenced by any plan item,
+        // and its paths never appear in any action
+        let db = r.report.findings.iter().find(|f| f.id == "reclaim-db").unwrap();
+        assert_eq!(db.recommendation, Recommendation::DoNotTouch);
+        assert!(!r.plan.items.iter().any(|i| i.finding_ids.iter().any(|fid| fid == "reclaim-db")));
+        assert!(!r.actions.iter().any(|a| a.paths.iter().any(|p| p.contains("logs_2.sqlite"))));
+
+        // one-click-safe bytes exclude the db; the dimension total includes it
+        assert_eq!(r.report.summary.reclaimable_bytes, 50_000 + 30_000 + 70_000 + 1_000);
+        let dim = r.report.dimensions.iter().find(|d| d.dimension == DebtDimension::Reclaimable).unwrap();
+        assert_eq!(dim.severity, Severity::Warn);
+    }
+
+    #[test]
+    fn skill_junk_is_a_manual_unselected_reversible_item_with_true_sizes() {
+        let td = tempfile::tempdir().unwrap();
+        let env = test_env(td.path());
+        let tel = Telemetry::new(&env);
+        let r = analyze(&synthetic_scan(&env), &env, &tel, crate::util::now_ms());
+
+        let bloat = r.report.findings.iter().find(|f| f.category == "bloated-skill").unwrap();
+        assert!(bloat.title.contains("fat-skill"));
+        assert_eq!(bloat.size_bytes, Some(180 * 1024 * 1024));
+        assert_eq!(bloat.recommendation, Recommendation::ManualReview);
+
+        let item = r.plan.items.iter().find(|i| i.id == "ci-skill-junk").unwrap();
+        assert_eq!(item.group, "manual");
+        assert!(!item.default_selected);
+        assert!(item.reversible);
+        let action = r.actions.iter().find(|a| a.item_id == "ci-skill-junk").unwrap();
+        assert_eq!(action.size_bytes, Some(180 * 1024 * 1024));
+        assert!(action.paths.iter().all(|p| p.contains("node_modules")));
+    }
+
+    #[test]
+    fn improve_projection_promises_no_more_than_reachable() {
+        let td = tempfile::tempdir().unwrap();
+        let env = test_env(td.path());
+        let tel = Telemetry::new(&env);
+        let r = analyze(&synthetic_scan(&env), &env, &tel, crate::util::now_ms());
+        let p = r.report.summary.projected.as_ref().unwrap();
+        assert!(p.health_after >= r.report.health_score as i64);
+        assert_eq!(p.bytes_saved, r.report.summary.reclaimable_bytes);
+        assert_eq!(p.findings_resolved, r.report.summary.safe_count);
+    }
+
+    #[test]
+    fn live_daemons_become_an_informational_do_not_touch_finding() {
+        let td = tempfile::tempdir().unwrap();
+        let env = test_env(td.path());
+        let tel = Telemetry::new(&env);
+        let mut raw = synthetic_scan(&env);
+        for i in 0..5 {
+            raw.junk.push(junk(
+                Agent::ClaudeCode,
+                "dead-pid",
+                "残留进程标记",
+                env.claude_home.join(format!("sessions/s{i}.json")),
+                0.0,
+                10,
+                Some(true),
+            ));
+        }
+        let r = analyze(&raw, &env, &tel, crate::util::now_ms());
+        let f = r.report.findings.iter().find(|f| f.category == "live-daemons").unwrap();
+        assert_eq!(f.recommendation, Recommendation::DoNotTouch);
+        assert_eq!(f.active_process_refs, 5);
+        assert!(!f.evidence.is_empty());
+        let dim = r.report.dimensions.iter().find(|d| d.dimension == DebtDimension::Runtime).unwrap();
+        assert_eq!(dim.severity, Severity::Warn);
+        assert_eq!(dim.finding_count, 1);
+    }
 }

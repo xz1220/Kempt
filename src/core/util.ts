@@ -134,6 +134,27 @@ export function totalSize(stats: SafeStat[]): number {
   return stats.reduce((a, s) => a + s.size, 0);
 }
 
+export interface DirStats {
+  bytes: number;
+  files: number;
+  newestMtimeMs: number;
+  /** True when the walk hit its entry cap — bytes is then a lower bound. */
+  capped: boolean;
+}
+
+/** Capped recursive size of a directory (never follows symlinks). */
+export function dirStats(root: string, opts: { maxEntries?: number; maxDepth?: number } = {}): DirStats {
+  const maxEntries = opts.maxEntries ?? 80000;
+  const stats = walkFiles(root, { maxEntries, maxDepth: opts.maxDepth ?? 16 });
+  let bytes = 0;
+  let newest = 0;
+  for (const s of stats) {
+    bytes += s.size;
+    if (s.mtimeMs > newest) newest = s.mtimeMs;
+  }
+  return { bytes, files: stats.length, newestMtimeMs: newest, capped: stats.length >= maxEntries };
+}
+
 export function sha256(input: string): string {
   return crypto.createHash("sha256").update(input).digest("hex");
 }

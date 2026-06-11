@@ -50,6 +50,9 @@ export function applyPlan(
         source: action.source,
         originalPaths: paths,
         allowedRoots,
+        // Directory moves: lstat(dir).size is just the dirent, so pass the true
+        // recursive size computed at scan time for an honest reclaimed-bytes count.
+        sizeBytes: action.sizeBytes,
       });
       recycleEntryIds.push(entry.id);
       reclaimedBytes += entry.sizeBytes ?? 0;

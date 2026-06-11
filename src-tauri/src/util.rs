@@ -126,6 +126,30 @@ pub fn walk_files(root: &Path, max_entries: usize, max_depth: usize) -> Vec<Safe
     out
 }
 
+#[derive(Clone, Debug)]
+pub struct DirStats {
+    pub bytes: u64,
+    pub files: usize,
+    pub newest_mtime_ms: f64,
+    /// True when the walk hit its entry cap — bytes is then a lower bound.
+    pub capped: bool,
+}
+
+/// Capped recursive size of a directory (never follows symlinks).
+/// Mirrors TS `dirStats` (maxDepth 16; callers pass maxEntries, TS default 80000).
+pub fn dir_stats(root: &Path, max_entries: usize) -> DirStats {
+    let stats = walk_files(root, max_entries, 16);
+    let mut bytes: u64 = 0;
+    let mut newest: f64 = 0.0;
+    for s in &stats {
+        bytes += s.size;
+        if s.mtime_ms > newest {
+            newest = s.mtime_ms;
+        }
+    }
+    DirStats { bytes, files: stats.len(), newest_mtime_ms: newest, capped: stats.len() >= max_entries }
+}
+
 pub fn sha256_hex(input: &str) -> String {
     let mut h = Sha256::new();
     h.update(input.as_bytes());
@@ -237,4 +261,35 @@ pub fn redact_path(full: &Path, homes: &[(String, PathBuf)]) -> String {
 
 pub fn ensure_dir(p: &Path) {
     let _ = fs::create_dir_all(p);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn dir_stats_sums_recursive_bytes_and_caps() {
+        let td = tempfile::tempdir().unwrap();
+        let root = td.path();
+        fs::create_dir_all(root.join("a/b")).unwrap();
+        fs::write(root.join("a/x.txt"), vec![0u8; 1000]).unwrap();
+        fs::write(root.join("a/b/y.txt"), vec![0u8; 2048]).unwrap();
+        let ds = dir_stats(root, 80000);
+        assert_eq!(ds.bytes, 3048);
+        assert_eq!(ds.files, 2);
+        assert!(!ds.capped);
+        assert!(ds.newest_mtime_ms > 0.0);
+        // cap to 1 entry → lower-bound bytes, capped flag set
+        let capped = dir_stats(root, 1);
+        assert!(capped.capped);
+        assert_eq!(capped.files, 1);
+    }
+
+    #[test]
+    fn dir_stats_missing_dir_is_empty() {
+        let ds = dir_stats(Path::new("/definitely/not/here-kempt-test"), 100);
+        assert_eq!(ds.bytes, 0);
+        assert_eq!(ds.files, 0);
+        assert!(!ds.capped);
+    }
 }
